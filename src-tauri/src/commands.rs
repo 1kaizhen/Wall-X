@@ -185,7 +185,7 @@ pub async fn next_wallpaper(app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 pub async fn update_settings(app: AppHandle, settings: Settings) -> Result<Snapshot, String> {
     let state = app.state::<AppState>();
-    let replay_video = {
+    let replay = {
         let mut inner = state.inner.lock().unwrap();
         if inner.config.settings.shuffle != settings.shuffle {
             inner.bag.clear();
@@ -193,15 +193,11 @@ pub async fn update_settings(app: AppHandle, settings: Settings) -> Result<Snaps
         let fit_changed = inner.config.settings.fit != settings.fit;
         inner.config.settings = settings;
         state.save(&inner)?;
-        // A playing video can pick up the new fit right away.
-        inner
-            .config
-            .current
-            .clone()
-            .filter(|p| fit_changed && library::kind_of(p) == Some(MediaKind::Video))
+        // The current wallpaper picks up the new fit right away.
+        inner.config.current.clone().filter(|_| fit_changed)
     };
     state.reschedule.notify_one();
-    if let Some(path) = replay_video {
+    if let Some(path) = replay {
         apply(&app, path.to_string_lossy().into_owned()).await?;
     }
     Ok(snapshot(&state))
