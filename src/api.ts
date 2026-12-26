@@ -2,11 +2,15 @@ import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 
 export type FitMode = "fill" | "fit" | "stretch" | "center";
 
+/** Dark is true black; light is off-white. */
+export type Theme = "dark" | "dim" | "light";
+
 export interface Settings {
   intervalMinutes: number;
   shuffle: boolean;
   fit: FitMode;
   pauseOnBattery: boolean;
+  theme: Theme;
 }
 
 export type MediaKind = "image" | "video";
@@ -20,10 +24,19 @@ export interface MediaInfo {
   kind: MediaKind;
 }
 
+export interface Display {
+  id: string;
+  name: string;
+  width: number;
+  height: number;
+  wallpaper: string | null;
+}
+
 export interface Snapshot {
   folders: string[];
   settings: Settings;
-  current: string | null;
+  /** Connected displays, left to right. */
+  displays: Display[];
   items: MediaInfo[];
   paused: boolean;
 }
@@ -33,8 +46,8 @@ export const api = {
   addFolder: (path: string) => invoke<Snapshot>("add_folder", { path }),
   removeFolder: (path: string) => invoke<Snapshot>("remove_folder", { path }),
   rescan: () => invoke<Snapshot>("rescan"),
-  setWallpaper: (path: string) => invoke<void>("set_wallpaper", { path }),
-  next: () => invoke<void>("next_wallpaper"),
+  /** `display` is a display id, or null for every display. */
+  setWallpaper: (path: string, display: string | null) => invoke<void>("set_wallpaper", { path, display }),
   setPaused: (paused: boolean) => invoke<Snapshot>("set_paused", { paused }),
   updateSettings: (settings: Settings) => invoke<Snapshot>("update_settings", { settings }),
 };
@@ -61,5 +74,3 @@ export function resolutionLabel(width: number, height: number): string | null {
   if (long >= 3840) return "4K";
   return null;
 }
-
-export const isUhd = (item: MediaInfo) => Math.max(item.width, item.height) >= 3840;

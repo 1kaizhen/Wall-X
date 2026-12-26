@@ -36,11 +36,14 @@ fn write_jpeg(img: &image::RgbImage, out: &Path, quality: u8) -> Result<(), Stri
 /// Returns a small cached JPEG for `src` (an image or a video), creating it
 /// on first request. The UI only ever loads these, never the 4K originals.
 pub fn thumbnail(cache_dir: &Path, src: &Path) -> Result<PathBuf, String> {
-    let out = cache_path(cache_dir, src, "")?;
+    let kind = kind_of(src);
+    // "v2": older video thumbnails could be an all-black opening frame.
+    let prefix = if kind == Some(MediaKind::Video) { "v2-" } else { "" };
+    let out = cache_path(cache_dir, src, prefix)?;
     if out.exists() {
         return Ok(out);
     }
-    let thumb = match kind_of(src) {
+    let thumb = match kind {
         Some(MediaKind::Video) => platform::video_frame(src, THUMB_WIDTH, THUMB_HEIGHT)?,
         _ => ImageReader::open(src)
             .map_err(|e| e.to_string())?

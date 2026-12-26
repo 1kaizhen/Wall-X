@@ -1,16 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <defs>
-    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#1e2a78"/>
-      <stop offset="0.55" stop-color="#6b4fbb"/>
-      <stop offset="1" stop-color="#f08a5d"/>
-    </linearGradient>
-    <clipPath id="card"><rect x="96" y="96" width="832" height="832" rx="190"/></clipPath>
-  </defs>
-  <g clip-path="url(#card)">
-    <rect x="96" y="96" width="832" height="832" fill="url(#sky)"/>
-    <circle cx="660" cy="400" r="96" fill="#ffd9a0"/>
-    <path d="M96 760 L330 500 L500 680 L610 570 L928 840 L928 928 L96 928 Z" fill="#141a3d"/>
-    <path d="M96 840 L300 690 L460 800 L600 720 L928 900 L928 928 L96 928 Z" fill="#0b0f26"/>
-  </g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 100 100"><rect x="4" y="4" width="92" height="92" rx="21" fill="#c9a5ff"/><g fill="#391458"><path fill-rule="evenodd" d="M14 26Q14 18 22 18H78Q86 18 86 26V41C86 58 58 48 52 67Q48 84 39 84H22Q14 84 14 76ZM48 84Q71 70 86 49V76Q86 84 78 84ZM75 65Q74 72 67 73Q74 74 75 81Q76 74 83 73Q76 72 75 65Z"/></g></svg>

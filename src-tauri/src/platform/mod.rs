@@ -2,7 +2,8 @@
 //! resolution; videos play in desktop-level windows behind the icons.
 
 use crate::config::FitMode;
-use std::path::Path;
+use serde::Serialize;
+use std::path::{Path, PathBuf};
 use tauri::AppHandle;
 
 #[cfg(target_os = "macos")]
@@ -24,14 +25,48 @@ mod unsupported;
 #[cfg(not(any(target_os = "macos", windows)))]
 use unsupported as video;
 
+/// A connected display. The id stays the same across restarts and replugging.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Display {
+    pub id: String,
+    pub name: String,
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// A wallpaper and the display it goes on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Target {
+    pub display: Display,
+    pub path: PathBuf,
+}
+
+/// Connected displays, left to right. Blocking.
+pub fn displays(app: &AppHandle) -> Result<Vec<Display>, String> {
+    #[cfg(target_os = "macos")]
+    let mut list = macos::displays(app)?;
+    #[cfg(windows)]
+    let mut list = {
+        let _ = app;
+        windows::displays()?
+    };
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let mut list: Vec<Display> = {
+        let _ = app;
+        Vec::new()
+    };
+    list.sort_by_key(|d| (d.x, d.y));
+    Ok(list)
+}
+
 /// What the live-wallpaper watchdog needs to know.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct LiveStatus {
     pub active: bool,
     /// Nothing of the video is visible (full-screen app, lock screen, ...).
     pub covered: bool,
-    /// Displays were added, removed or rearranged.
-    pub screens_changed: bool,
 }
 
 /// One-time OS tweaks at startup.
@@ -40,27 +75,28 @@ pub fn init() {
     windows::init();
 }
 
-/// Sets a still image as the wallpaper on every display. Blocking.
-pub fn set_wallpaper(app: &AppHandle, path: &Path, fit: FitMode) -> Result<(), String> {
+/// Sets still images as the wallpaper of the given displays. Blocking.
+pub fn set_wallpapers(app: &AppHandle, targets: &[Target], fit: FitMode) -> Result<(), String> {
     #[cfg(target_os = "macos")]
-    return macos::set_wallpaper(app, path, fit);
+    return macos::set_wallpapers(app, targets, fit);
 
     #[cfg(windows)]
     {
         let _ = app;
-        return windows::set_wallpaper(path, fit);
+        return windows::set_wallpapers(targets, fit);
     }
 
     #[cfg(not(any(target_os = "macos", windows)))]
     {
-        let _ = (app, path, fit);
+        let _ = (app, targets, fit);
         Err("Wall-X supports macOS and Windows only".into())
     }
 }
 
-/// Starts looping a video behind the desktop icons on every display. Blocking.
-pub fn live_play(app: &AppHandle, path: &Path, fit: FitMode) -> Result<(), String> {
-    video::play(app, path, fit)
+/// Loops videos behind the desktop icons of the given displays, and stops
+/// any that were playing elsewhere. Blocking.
+pub fn live_play(app: &AppHandle, targets: &[Target], fit: FitMode) -> Result<(), String> {
+    video::play(app, targets, fit)
 }
 
 pub fn live_stop(app: &AppHandle) {

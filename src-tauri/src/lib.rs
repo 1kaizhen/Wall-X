@@ -1,5 +1,6 @@
 mod commands;
 mod config;
+mod displays;
 mod library;
 mod live;
 mod mp4;
@@ -14,11 +15,34 @@ mod window;
 
 use config::Config;
 use state::AppState;
-use tauri::{Manager, RunEvent};
-use tauri_plugin_autostart::MacosLauncher;
+use tauri::{AppHandle, Manager, RunEvent};
+use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 
 /// Passed by the login item so Wall-X starts quietly in the tray.
 const HIDDEN_FLAG: &str = "--hidden";
+
+/// Opens Wall-X at login unless the user turned that off. The first launch
+/// switches it on; later ones refresh the path, in case the app has moved.
+/// Development builds only work next to their dev server, so they never do.
+fn set_up_login_item(app: &AppHandle) {
+    if cfg!(debug_assertions) {
+        return;
+    }
+    let state = app.state::<AppState>();
+    let first = !state.inner.lock().unwrap().config.login_item_set_up;
+    let login = app.autolaunch();
+    if !first && !login.is_enabled().unwrap_or(false) {
+        return;
+    }
+    let result = login.enable().map_err(|e| e.to_string()).and_then(|()| {
+        let mut inner = state.inner.lock().unwrap();
+        inner.config.login_item_set_up = true;
+        state.save(&inner)
+    });
+    if let Err(err) = result {
+        eprintln!("[wall-x] could not open at login: {err}");
+    }
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -46,13 +70,14 @@ pub fn run() {
             app.manage(AppState::new(config, config_path, thumb_dir));
 
             tray::create(app.handle())?;
+            set_up_login_item(app.handle());
 
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 if let Err(err) = commands::rescan_library(&handle).await {
                     eprintln!("[wall-x] library scan failed: {err}");
                 }
-                commands::restore_live(&handle).await;
+                tauri::async_runtime::spawn(displays::watch(handle.clone()));
                 scheduler::run(handle).await;
             });
 
@@ -67,7 +92,6 @@ pub fn run() {
             commands::remove_folder,
             commands::rescan,
             commands::set_wallpaper,
-            commands::next_wallpaper,
             commands::update_settings,
             commands::get_thumbnail,
             commands::set_paused,

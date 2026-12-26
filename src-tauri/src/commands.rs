@@ -1,7 +1,8 @@
-use crate::config::Settings;
+use crate::config::{Layout, Settings};
 use crate::library::{self, MediaInfo, MediaKind};
-use crate::state::AppState;
-use crate::{live, pause, platform, thumbs};
+use crate::platform::{Display, Target};
+use crate::state::{AppState, Inner};
+use crate::{displays, live, pause, platform, thumbs, window};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
@@ -12,12 +13,20 @@ use tauri::{AppHandle, Emitter, Manager, State};
 pub struct Snapshot {
     folders: Vec<String>,
     settings: Settings,
-    current: Option<String>,
+    displays: Vec<DisplayInfo>,
     items: Vec<MediaInfo>,
     paused: bool,
 }
 
+#[derive(Serialize)]
+pub struct DisplayInfo {
+    #[serde(flatten)]
+    display: Display,
+    wallpaper: Option<String>,
+}
+
 fn snapshot(state: &AppState) -> Snapshot {
+    let connected = state.displays.lock().unwrap().clone();
     let inner = state.inner.lock().unwrap();
     Snapshot {
         folders: inner
@@ -27,11 +36,17 @@ fn snapshot(state: &AppState) -> Snapshot {
             .map(|f| f.to_string_lossy().into_owned())
             .collect(),
         settings: inner.config.settings.clone(),
-        current: inner
-            .config
-            .current
-            .as_ref()
-            .map(|p| p.to_string_lossy().into_owned()),
+        displays: connected
+            .into_iter()
+            .map(|display| DisplayInfo {
+                wallpaper: inner
+                    .config
+                    .layout
+                    .on(&display.id)
+                    .map(|p| p.to_string_lossy().into_owned()),
+                display,
+            })
+            .collect(),
         items: inner.items.clone(),
         paused: state.paused.load(Ordering::SeqCst),
     }
@@ -57,67 +72,108 @@ pub async fn rescan_library(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// Applies an image or a video as the wallpaper, remembers it and tells the UI.
-pub async fn apply(app: &AppHandle, path: String) -> Result<(), String> {
+/// Makes the desktop match `layout` on the connected displays.
+async fn render(
+    app: &AppHandle,
+    connected: &[Display],
+    layout: &Layout,
+    fit: crate::config::FitMode,
+    force: bool,
+) -> Result<(), String> {
     let state = app.state::<AppState>();
-    let fit = state.inner.lock().unwrap().config.settings.fit;
-    let target = PathBuf::from(&path);
-
-    match library::kind_of(&target).ok_or("Wall-X cannot use this file type.")? {
-        MediaKind::Image => {
-            live::stop(app).await;
-            let handle = app.clone();
-            blocking(move || platform::set_wallpaper(&handle, &target, fit)).await??;
-        }
-        MediaKind::Video => {
-            #[cfg(target_os = "macos")]
-            {
-                // Best effort: a matching still for Mission Control and the login screen.
-                let (handle, dir, src) = (app.clone(), state.thumb_dir.clone(), target.clone());
-                let _ = blocking(move || {
-                    thumbs::video_poster(&dir, &src)
-                        .and_then(|poster| platform::set_wallpaper(&handle, &poster, fit))
-                })
-                .await;
-            }
-            live::start(app, &target, fit).await?;
+    let (mut stills, mut videos) = (Vec::new(), Vec::new());
+    for display in connected {
+        // Skip files that are gone, so one of them cannot block the other displays.
+        let Some(path) = layout.on(&display.id).filter(|p| p.exists()) else {
+            continue;
+        };
+        let target = Target {
+            display: display.clone(),
+            path: path.clone(),
+        };
+        match library::kind_of(path) {
+            Some(MediaKind::Image) => stills.push(target),
+            Some(MediaKind::Video) => videos.push(target),
+            None => {}
         }
     }
 
+    #[cfg(target_os = "macos")]
+    if !videos.is_empty() {
+        // Best effort: a matching still for Mission Control and the login screen.
+        let (handle, dir, targets) = (app.clone(), state.thumb_dir.clone(), videos.clone());
+        let _ = blocking(move || {
+            let posters: Vec<Target> = targets
+                .into_iter()
+                .filter_map(|t| {
+                    let path = thumbs::video_poster(&dir, &t.path).ok()?;
+                    Some(Target { path, ..t })
+                })
+                .collect();
+            platform::set_wallpapers(&handle, &posters, fit)
+        })
+        .await;
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = &state;
+
+    if !stills.is_empty() {
+        let handle = app.clone();
+        blocking(move || platform::set_wallpapers(&handle, &stills, fit)).await??;
+    }
+    if videos.is_empty() {
+        live::stop(app).await;
+        Ok(())
+    } else {
+        live::start(app, videos, fit, force).await
+    }
+}
+
+/// Changes which wallpaper goes where, applies it, remembers it and tells the
+/// UI. Nothing is remembered if it could not be applied.
+async fn change(
+    app: &AppHandle,
+    force: bool,
+    edit: impl FnOnce(&mut Inner, &mut Layout, &[Display]) -> Result<(), String>,
+) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    let _one_at_a_time = state.apply_lock.lock().await;
+    let connected = displays::refresh(app).await?;
+    let (layout, fit) = {
+        let mut inner = state.inner.lock().unwrap();
+        let mut layout = inner.config.layout.clone();
+        edit(&mut inner, &mut layout, &connected)?;
+        (layout, inner.config.settings.fit)
+    };
+    render(app, &connected, &layout, fit, force).await?;
     {
         let mut inner = state.inner.lock().unwrap();
-        inner.config.current = Some(PathBuf::from(&path));
-        state.save(&inner)?;
+        if inner.config.layout != layout {
+            inner.config.layout = layout;
+            state.save(&inner)?;
+        }
     }
-    let _ = app.emit("wallpaper-changed", &path);
-    // A manual change restarts the countdown to the next automatic one.
-    state.reschedule.notify_one();
+    state.watch_displays.notify_one();
+    let _ = app.emit("wallpaper-changed", ());
     Ok(())
 }
 
-/// Live wallpapers only run while Wall-X does, so bring the last one back at launch.
-pub async fn restore_live(app: &AppHandle) {
-    let current = app.state::<AppState>().inner.lock().unwrap().config.current.clone();
-    if let Some(path) = current {
-        if library::kind_of(&path) == Some(MediaKind::Video) && path.exists() {
-            if let Err(err) = apply(app, path.to_string_lossy().into_owned()).await {
-                eprintln!("[wall-x] could not restore live wallpaper: {err}");
-            }
-        }
-    }
+/// Puts the remembered wallpapers back, after a launch or a display change.
+pub async fn reapply(app: &AppHandle, force: bool) -> Result<(), String> {
+    change(app, force, |_, _, _| Ok(())).await
 }
 
 pub async fn rotate(app: &AppHandle) -> Result<(), String> {
-    let next = app.state::<AppState>().inner.lock().unwrap().pick_next();
-    match next {
-        Some(path) => apply(app, path).await,
-        None => Err("Your library is empty. Add a folder first.".into()),
-    }
+    change(app, true, |inner, layout, connected| inner.advance(layout, connected)).await?;
+    // A manual change restarts the countdown to the next automatic one.
+    app.state::<AppState>().reschedule.notify_one();
+    Ok(())
 }
 
 #[tauri::command]
-pub async fn get_state(state: State<'_, AppState>) -> Result<Snapshot, String> {
-    Ok(snapshot(&state))
+pub async fn get_state(app: AppHandle) -> Result<Snapshot, String> {
+    displays::refresh(&app).await?;
+    Ok(snapshot(&app.state::<AppState>()))
 }
 
 #[tauri::command]
@@ -158,7 +214,7 @@ pub async fn rescan(app: AppHandle) -> Result<Snapshot, String> {
 }
 
 #[tauri::command]
-pub async fn set_wallpaper(app: AppHandle, path: String) -> Result<(), String> {
+pub async fn set_wallpaper(app: AppHandle, path: String, display: Option<String>) -> Result<(), String> {
     // Only files from the user's own library can be applied.
     let known = app
         .state::<AppState>()
@@ -171,34 +227,44 @@ pub async fn set_wallpaper(app: AppHandle, path: String) -> Result<(), String> {
     if !known {
         return Err("That file is not in your library.".into());
     }
+    if !Path::new(&path).exists() {
+        return Err("That file no longer exists.".into());
+    }
     // Picking a wallpaper by hand means "show me this now".
     pause::set(&app, false).await;
-    apply(&app, path).await
-}
-
-#[tauri::command]
-pub async fn next_wallpaper(app: AppHandle) -> Result<(), String> {
-    pause::set(&app, false).await;
-    rotate(&app).await
+    change(&app, true, |_, layout, connected| {
+        if display.as_ref().is_some_and(|id| !connected.iter().any(|d| &d.id == id)) {
+            return Err("That display is no longer connected.".into());
+        }
+        layout.assign(path.into(), display.as_deref(), connected);
+        Ok(())
+    })
+    .await?;
+    app.state::<AppState>().reschedule.notify_one();
+    Ok(())
 }
 
 #[tauri::command]
 pub async fn update_settings(app: AppHandle, settings: Settings) -> Result<Snapshot, String> {
     let state = app.state::<AppState>();
-    let replay = {
+    let (fit_changed, new_theme) = {
         let mut inner = state.inner.lock().unwrap();
         if inner.config.settings.shuffle != settings.shuffle {
             inner.bag.clear();
         }
         let fit_changed = inner.config.settings.fit != settings.fit;
+        let new_theme = (inner.config.settings.theme != settings.theme).then_some(settings.theme);
         inner.config.settings = settings;
         state.save(&inner)?;
-        // The current wallpaper picks up the new fit right away.
-        inner.config.current.clone().filter(|_| fit_changed)
+        (fit_changed, new_theme)
     };
+    if let Some(theme) = new_theme {
+        window::set_theme(&app, theme);
+    }
     state.reschedule.notify_one();
-    if let Some(path) = replay {
-        apply(&app, path.to_string_lossy().into_owned()).await?;
+    // The current wallpapers pick up the new fit right away.
+    if fit_changed {
+        reapply(&app, true).await?;
     }
     Ok(snapshot(&state))
 }

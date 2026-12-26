@@ -6,10 +6,11 @@
 //! apps use. It handles both the classic desktop layout and the one in
 //! Windows 11 24H2+, where the icon layer moved inside `Progman`.
 
-use super::LiveStatus;
+use super::{LiveStatus, Target};
 use crate::config::FitMode;
 use std::ffi::c_void;
 use std::path::Path;
+use std::sync::atomic::{AtomicU32, Ordering};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 use windows::core::{w, BOOL, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, SIZE, WPARAM};
@@ -31,6 +32,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 const LABEL_PREFIX: &str = "live-";
+/// Labels are never reused: a closing window may still hold its old one.
+static NEXT_LABEL: AtomicU32 = AtomicU32::new(0);
 
 /// Where our windows go: their new parent, and the window to sit just behind.
 struct DesktopHost {
@@ -132,31 +135,29 @@ fn live_windows(app: &AppHandle) -> Vec<tauri::WebviewWindow> {
         .collect()
 }
 
-pub fn play(app: &AppHandle, path: &Path, fit: FitMode) -> Result<(), String> {
+pub fn play(app: &AppHandle, targets: &[Target], fit: FitMode) -> Result<(), String> {
     stop(app);
-    app.asset_protocol_scope()
-        .allow_file(path)
-        .map_err(|e| e.to_string())?;
-
-    let src = format!("http://asset.localhost/{}", encode(&path.to_string_lossy()));
     let object_fit = match fit {
         FitMode::Fill => "cover",
         FitMode::Fit => "contain",
         FitMode::Stretch => "fill",
         FitMode::Center => "none",
     };
-    let config = serde_json::json!({ "src": src, "fit": object_fit });
-    let init = format!("window.__WALLX_LIVE = {config};");
-
     let host = unsafe { desktop_host() }.ok_or("Could not find the Windows desktop layer")?;
     let (origin_x, origin_y) =
         unsafe { (GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN)) };
 
-    let monitors = app.available_monitors().map_err(|e| e.to_string())?;
-    for (i, monitor) in monitors.iter().enumerate() {
+    for Target { display, path } in targets {
+        app.asset_protocol_scope()
+            .allow_file(path)
+            .map_err(|e| e.to_string())?;
+        let src = format!("http://asset.localhost/{}", encode(&path.to_string_lossy()));
+        let config = serde_json::json!({ "src": src, "fit": object_fit });
+        let init = format!("window.__WALLX_LIVE = {config};");
+        let label = NEXT_LABEL.fetch_add(1, Ordering::Relaxed);
         let window = WebviewWindowBuilder::new(
             app,
-            format!("{LABEL_PREFIX}{i}"),
+            format!("{LABEL_PREFIX}{label}"),
             WebviewUrl::App("live.html".into()),
         )
         .title("Wall-X Live")
@@ -171,18 +172,16 @@ pub fn play(app: &AppHandle, path: &Path, fit: FitMode) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
 
         let hwnd = window.hwnd().map_err(|e| e.to_string())?;
-        let pos = monitor.position();
-        let size = monitor.size();
         // Child coordinates are relative to the desktop, whose origin is the
         // top-left of the whole virtual screen.
         unsafe {
             attach(
                 HWND(hwnd.0 as *mut c_void),
                 &host,
-                pos.x - origin_x,
-                pos.y - origin_y,
-                size.width as i32,
-                size.height as i32,
+                display.x - origin_x,
+                display.y - origin_y,
+                display.width as i32,
+                display.height as i32,
             )?;
         }
     }
@@ -211,11 +210,9 @@ pub fn poll(app: &AppHandle) -> LiveStatus {
     let covered = unsafe { SHQueryUserNotificationState() }
         .map(|s| s == QUNS_BUSY || s == QUNS_RUNNING_D3D_FULL_SCREEN || s == QUNS_PRESENTATION_MODE)
         .unwrap_or(false);
-    let monitors = app.available_monitors().map(|m| m.len()).unwrap_or(windows.len());
     LiveStatus {
         active: true,
         covered,
-        screens_changed: monitors != windows.len(),
     }
 }
 

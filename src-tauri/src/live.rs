@@ -1,10 +1,9 @@
 //! Starts and stops the live (video) wallpaper and runs its watchdog.
 
 use crate::config::FitMode;
-use crate::platform;
+use crate::platform::{self, Target};
 use crate::power;
 use crate::state::AppState;
-use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 use tauri::{AppHandle, Manager};
@@ -21,24 +20,34 @@ async fn blocking<R: Send + 'static>(f: impl FnOnce() -> R + Send + 'static) -> 
         .map_err(|e| e.to_string())
 }
 
-pub async fn start(app: &AppHandle, path: &Path, fit: FitMode) -> Result<(), String> {
-    let generation = app.state::<AppState>().live_gen.fetch_add(1, Ordering::SeqCst) + 1;
-    let (handle, target) = (app.clone(), path.to_path_buf());
-    blocking(move || platform::live_play(&handle, &target, fit)).await??;
-    tauri::async_runtime::spawn(watchdog(app.clone(), generation, path.to_path_buf(), fit));
+/// Plays these videos and nothing else. If they already play, `force` decides
+/// whether they start over.
+pub async fn start(app: &AppHandle, targets: Vec<Target>, fit: FitMode, force: bool) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    let plan = Some((targets.clone(), fit));
+    if !force && *state.live_plan.lock().unwrap() == plan {
+        return Ok(());
+    }
+    let generation = state.live_gen.fetch_add(1, Ordering::SeqCst) + 1;
+    let handle = app.clone();
+    let result = blocking(move || platform::live_play(&handle, &targets, fit)).await.and_then(|r| r);
+    *state.live_plan.lock().unwrap() = plan.filter(|_| result.is_ok());
+    result?;
+    tauri::async_runtime::spawn(watchdog(app.clone(), generation));
     Ok(())
 }
 
 pub async fn stop(app: &AppHandle) {
-    app.state::<AppState>().live_gen.fetch_add(1, Ordering::SeqCst);
+    let state = app.state::<AppState>();
+    state.live_gen.fetch_add(1, Ordering::SeqCst);
+    *state.live_plan.lock().unwrap() = None;
     let handle = app.clone();
     let _ = blocking(move || platform::live_stop(&handle)).await;
 }
 
-/// Pauses the video while nobody can see it (or on battery, if the user
-/// asked), and rebuilds the windows when displays change. Ends as soon as
-/// a different wallpaper is applied.
-async fn watchdog(app: AppHandle, generation: u64, path: PathBuf, fit: FitMode) {
+/// Pauses the videos while nobody can see them (or on battery, if the user
+/// asked). Ends as soon as different wallpapers are applied.
+async fn watchdog(app: AppHandle, generation: u64) {
     let current = |app: &AppHandle| app.state::<AppState>().live_gen.load(Ordering::SeqCst) == generation;
     let mut paused = false;
     let mut on_battery = false;
@@ -69,15 +78,6 @@ async fn watchdog(app: AppHandle, generation: u64, path: PathBuf, fit: FitMode) 
         let status = blocking(move || platform::live_poll(&handle)).await.unwrap_or_default();
         if !current(&app) || !status.active {
             return;
-        }
-
-        if status.screens_changed {
-            let (handle, target) = (app.clone(), path.clone());
-            if let Err(err) = blocking(move || platform::live_play(&handle, &target, fit)).await {
-                eprintln!("[wall-x] could not rebuild live wallpaper: {err}");
-            }
-            paused = false;
-            continue;
         }
 
         let state = app.state::<AppState>();

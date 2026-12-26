@@ -1,10 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
-import { api, isUhd, resolutionLabel, type FitMode, type Settings, type Snapshot } from "./api";
+import { api, resolutionLabel, type FitMode, type Settings, type Snapshot, type Theme } from "./api";
 import { Icon } from "./Icon";
+import { Resizer, useSavedSize } from "./Resizer";
+import { flyToButton, SetButton } from "./SetButton";
 import { Thumbnail } from "./Thumbnail";
+import { useGlider } from "./useGlider";
+import { useGlidingGrid } from "./useGlidingGrid";
 
 const INTERVALS: { label: string; minutes: number }[] = [
   { label: "Never", minutes: 0 },
@@ -18,23 +22,55 @@ const INTERVALS: { label: string; minutes: number }[] = [
   { label: "Day", minutes: 1440 },
 ];
 
-const FITS: { value: FitMode; label: string }[] = [
-  { value: "fill", label: "Fill" },
-  { value: "fit", label: "Fit" },
-  { value: "stretch", label: "Stretch" },
-  { value: "center", label: "Center" },
+const FITS: { value: FitMode; label: string; hint: string }[] = [
+  { value: "fill", label: "Fill", hint: "Covers the screen, crops edges" },
+  { value: "fit", label: "Fit", hint: "Whole picture, bars if needed" },
+  { value: "stretch", label: "Stretch", hint: "Stretches to cover the screen" },
+  { value: "center", label: "Center", hint: "Original size, in the middle" },
 ];
 
-type Filter = "all" | "uhd" | "live";
+const THEMES: { value: Theme; label: string }[] = [
+  { value: "dark", label: "Dark" },
+  { value: "dim", label: "Dim" },
+  { value: "light", label: "White" },
+];
+
+/** Settings panel width, in pixels. */
+const DRAWER = { min: 236, initial: 270, max: 300 };
+
+type Filter = "all" | "image" | "video";
+
+const FILTERS: { value: Filter; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "image", label: "Image" },
+  { value: "video", label: "Animated" },
+];
 
 const isMac = navigator.userAgent.includes("Mac");
 const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
-const stem = (name: string) => name.replace(/\.[^.]+$/, "");
+/** Where a folder lives, with the home folder shortened to "~". */
+const folderParent = (path: string) =>
+  path
+    .replace(/[\\/]+[^\\/]+[\\/]*$/, "")
+    .replace(/^(\/Users\/[^/]+|[A-Za-z]:\\Users\\[^\\]+)(?=[\\/]|$)/, "~");
+const isInside = (file: string, folder: string) => {
+  const rest = file.slice(folder.length);
+  return file.startsWith(folder) && (/[\\/]$/.test(folder) || /^[\\/]/.test(rest));
+};
+const countLabel = (n: number) => (n === 0 ? "Empty" : `${n} wallpaper${n === 1 ? "" : "s"}`);
 
 export default function App() {
   const [state, setState] = useState<Snapshot | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
+  const [chosenDisplay, setChosenDisplay] = useState<string | null>(null);
+  /** Clicked in the gallery, but not set until the button is pressed. */
+  const [picked, setPicked] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const settingsButton = useRef<HTMLButtonElement>(null);
+  const closeSettings = useCallback(() => {
+    setSettingsOpen(false);
+    settingsButton.current?.focus({ preventScroll: true });
+  }, []);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -45,12 +81,16 @@ export default function App() {
     const unlisteners = [
       listen("library-changed", refresh),
       listen<boolean>("pause-changed", (e) => setState((s) => (s ? { ...s, paused: e.payload } : s))),
-      listen<string>("wallpaper-changed", (e) =>
-        setState((s) => (s ? { ...s, current: e.payload } : s)),
-      ),
+      listen("wallpaper-changed", refresh),
+      listen("displays-changed", refresh),
     ];
     return () => unlisteners.forEach((p) => p.then((off) => off()));
   }, [refresh]);
+
+  const theme = state?.settings.theme;
+  useEffect(() => {
+    if (theme) document.documentElement.dataset.theme = theme;
+  }, [theme]);
 
   const run = useCallback(async (label: string, task: () => Promise<unknown>) => {
     setBusy(label);
@@ -64,23 +104,12 @@ export default function App() {
     }
   }, []);
 
-  const filters = useMemo(() => {
-    const all = state?.items ?? [];
-    const list: { key: Filter; label: string }[] = [{ key: "all", label: "All" }];
-    if (all.some(isUhd)) list.push({ key: "uhd", label: "4K+" });
-    if (all.some((i) => i.kind === "video")) list.push({ key: "live", label: "Live" });
-    return list;
-  }, [state]);
-
-  // A filter whose items all went away falls back to everything.
-  const activeFilter = filters.some((f) => f.key === filter) ? filter : "all";
-
   const items = useMemo(() => {
     const all = state?.items ?? [];
-    if (activeFilter === "uhd") return all.filter(isUhd);
-    if (activeFilter === "live") return all.filter((i) => i.kind === "video");
-    return all;
-  }, [state, activeFilter]);
+    return filter === "all" ? all : all.filter((i) => i.kind === filter);
+  }, [state, filter]);
+
+  const grid = useGlidingGrid(items);
 
   const addFolder = () =>
     run("add", async () => {
@@ -90,126 +119,148 @@ export default function App() {
 
   if (!state) return <div className="loading" />;
 
-  const current = state.items.find((i) => i.path === state.current);
   const hasItems = state.items.length > 0;
-  const meta = current
-    ? [
-        current.kind === "video" ? "Live" : null,
-        current.width > 0 ? `${current.width} × ${current.height}` : null,
-        state.paused ? "Paused" : null,
-      ].filter(Boolean)
-    : [];
+  // A display that was unplugged can no longer be the one clicks go to.
+  const several = state.displays.length > 1;
+  const target = several && state.displays.some((d) => d.id === chosenDisplay) ? chosenDisplay : null;
+  const targets = state.displays.filter((d) => target === null || d.id === target);
+  const shown = new Set(targets.map((d) => d.wallpaper));
+  // A picked file may since have left the library.
+  const pick = state.items.some((i) => i.path === picked) ? picked : null;
+  const selected = pick ?? targets.find((d) => d.wallpaper)?.wallpaper ?? null;
+  const ready = pick !== null && targets.some((d) => d.wallpaper !== pick);
+
+  const setWallpaper = async (path: string) => {
+    let worked = false;
+    await run("set", async () => {
+      await api.setWallpaper(path, target);
+      worked = true;
+      setState(await api.getState());
+      // From here on the selection follows the wallpaper, unless another was picked meanwhile.
+      setPicked((now) => (now === path ? null : now));
+    });
+    return worked;
+  };
 
   return (
     <div className={`app${isMac ? " mac" : ""}`}>
-      <header className="toolbar" data-tauri-drag-region>
-        <div className="now" data-tauri-drag-region>
-          <strong data-tauri-drag-region>{current ? stem(current.name) : "Wall-X"}</strong>
-          {meta.length > 0 && (
-            <span className="meta" data-tauri-drag-region>
-              {meta.join(" · ")}
-            </span>
+      <header className="strip" data-tauri-drag-region>
+        {hasItems && (
+          <Choice className="tabs" name="Show" options={FILTERS} value={filter} onChange={setFilter} />
+        )}
+        <button
+          ref={settingsButton}
+          className="text-btn settings-btn"
+          aria-expanded={settingsOpen}
+          aria-controls="settings"
+          onClick={() => setSettingsOpen((o) => !o)}
+        >
+          <Icon name="settings" size={16} />
+          Settings
+        </button>
+      </header>
+
+      <div className="body">
+        <div className="sheet">
+          {hasItems ? (
+            <>
+              <div className="bar">
+                {several ? (
+                  <div className="displays" role="group" aria-label="Set wallpapers on">
+                    <button className="display" aria-pressed={target === null} onClick={() => setChosenDisplay(null)}>
+                      All displays
+                    </button>
+                    {state.displays.map((d) => (
+                      <button
+                        key={d.id}
+                        className="display"
+                        aria-pressed={target === d.id}
+                        title={`Set wallpapers on ${d.name} only`}
+                        onClick={() => setChosenDisplay(d.id)}
+                      >
+                        <span className="display-face" style={{ aspectRatio: d.width / d.height }}>
+                          {d.wallpaper && <Thumbnail key={d.wallpaper} path={d.wallpaper} alt="" />}
+                        </span>
+                        <span className="display-name">{d.name}</span>
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <span className="hint">{countLabel(items.length)}</span>
+                )}
+                <div className="controls">
+                  <button
+                    className="text-btn"
+                    aria-label={state.paused ? "Resume" : "Pause"}
+                    onClick={() => run("pause", async () => setState(await api.setPaused(!state.paused)))}
+                  >
+                    <Icon key={String(state.paused)} name={state.paused ? "play" : "pause"} size={14} />
+                    <span className="wide-only">{state.paused ? "Resume" : "Pause"}</span>
+                  </button>
+                  <SetButton path={selected} ready={ready} onSet={setWallpaper} />
+                </div>
+              </div>
+
+              <main className="grid" ref={grid}>
+                {items.length === 0 && (
+                  <p className="none">No {filter === "video" ? "animated wallpapers" : "images"} in your folders.</p>
+                )}
+                {items.map((item) => {
+                  const res = resolutionLabel(item.width, item.height);
+                  const showing = shown.has(item.path);
+                  const animated = item.kind === "video";
+                  return (
+                    <button
+                      key={item.path}
+                      className={`card${item.path === selected ? " selected" : ""}`}
+                      aria-pressed={item.path === selected}
+                      aria-label={[item.name, animated && "animated", res, showing && "current wallpaper"].filter(Boolean).join(", ")}
+                      onClick={(e) => {
+                        if (item.path !== selected) flyToButton(e.currentTarget);
+                        setPicked(item.path);
+                      }}
+                    >
+                      <Thumbnail path={item.path} alt="" />
+                      {(animated || res || showing) && (
+                        <span className="caption">
+                          {animated && <Icon name="play" size={12} />}
+                          {res}
+                          {showing && <span className="current">Current</span>}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </main>
+            </>
+          ) : (
+            <main className="empty">
+              <Icon name="images" size={48} />
+              <h1>Add a folder of wallpapers</h1>
+              <p>Images and MP4 or MOV videos, up to 8K.</p>
+              <button className="primary" onClick={addFolder} disabled={busy === "add"} aria-busy={busy === "add"}>
+                Choose folder
+              </button>
+            </main>
           )}
         </div>
 
-        {filters.length > 1 && (
-          <Segmented
-            label="Show"
-            value={activeFilter}
-            options={filters.map((f) => ({ value: f.key, label: f.label }))}
-            onChange={setFilter}
-          />
-        )}
-
-        <div className="tools">
-          <button
-            className="icon-btn"
-            aria-label={state.paused ? "Resume wallpaper" : "Pause wallpaper"}
-            title={state.paused ? "Resume" : "Pause"}
-            disabled={!hasItems}
-            onClick={() => run("pause", async () => setState(await api.setPaused(!state.paused)))}
-          >
-            <Icon name={state.paused ? "play" : "pause"} size={14} />
-          </button>
-          <div className="anchor">
-            <button
-              className="icon-btn"
-              aria-label="Settings"
-              title="Settings"
-              aria-expanded={settingsOpen}
-              aria-controls="settings"
-              onClick={() => setSettingsOpen((o) => !o)}
-            >
-              <Icon name="sliders" />
-            </button>
-            {settingsOpen && (
-              <SettingsPanel
-                state={state}
-                busy={busy}
-                setState={setState}
-                run={run}
-                addFolder={addFolder}
-                onClose={() => setSettingsOpen(false)}
-              />
-            )}
-          </div>
-          <button
-            className="primary"
-            disabled={!hasItems || busy === "next"}
-            onClick={() => run("next", api.next)}
-          >
-            <Icon name="next" size={13} />
-            Next
-          </button>
-        </div>
-      </header>
-
-      {hasItems ? (
-        <main className="grid">
-          {items.map((item) => {
-            const res = resolutionLabel(item.width, item.height);
-            const active = item.path === state.current;
-            return (
-              <button
-                key={item.path}
-                className={`card${active ? " active" : ""}`}
-                aria-current={active || undefined}
-                aria-label={`Set ${item.name}`}
-                onClick={() => run("set", () => api.setWallpaper(item.path))}
-              >
-                <Thumbnail path={item.path} alt="" />
-                {(item.kind === "video" || res) && (
-                  <span className="tags">
-                    {item.kind === "video" && (
-                      <span className="tag live">
-                        <i />
-                        Live
-                      </span>
-                    )}
-                    {res && <span className="tag">{res}</span>}
-                  </span>
-                )}
-                <span className="name">{stem(item.name)}</span>
-              </button>
-            );
-          })}
-        </main>
-      ) : (
-        <main className="empty">
-          <h1>Add a folder of wallpapers</h1>
-          <p>Images and MP4 or MOV videos, up to 8K.</p>
-          <button className="primary" onClick={addFolder} disabled={busy === "add"}>
-            <Icon name="folder" size={14} />
-            Choose folder
-          </button>
-        </main>
-      )}
+        <SettingsPanel
+          open={settingsOpen}
+          state={state}
+          busy={busy}
+          setState={setState}
+          run={run}
+          addFolder={addFolder}
+          onClose={closeSettings}
+        />
+      </div>
 
       {error && (
         <div className="toast" role="alert">
           <span>{error}</span>
-          <button className="icon-btn small" aria-label="Dismiss" onClick={() => setError(null)}>
-            <Icon name="close" size={13} />
+          <button className="icon-btn" aria-label="Dismiss" onClick={() => setError(null)}>
+            <Icon name="close" size={18} />
           </button>
         </div>
       )}
@@ -217,7 +268,9 @@ export default function App() {
   );
 }
 
+/** Slides in from the right and pushes the gallery over. */
 function SettingsPanel(props: {
+  open: boolean;
   state: Snapshot;
   busy: string | null;
   setState: (s: Snapshot) => void;
@@ -225,24 +278,18 @@ function SettingsPanel(props: {
   addFolder: () => void;
   onClose: () => void;
 }) {
-  const { state, busy, setState, run, addFolder, onClose } = props;
-  const ref = useRef<HTMLDivElement>(null);
+  const { open, state, busy, setState, run, addFolder, onClose } = props;
   const [autostart, setAutostart] = useState(false);
+  const width = useSavedSize("settings-width", DRAWER);
+  const panel = useRef<HTMLElement>(null);
 
   useEffect(() => {
+    if (!open) return;
     isEnabled().then(setAutostart).catch(() => {});
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    const onDown = (e: PointerEvent) => {
-      const anchor = ref.current?.parentElement;
-      if (anchor && !anchor.contains(e.target as Node)) onClose();
-    };
     window.addEventListener("keydown", onKey);
-    window.addEventListener("pointerdown", onDown);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      window.removeEventListener("pointerdown", onDown);
-    };
-  }, [onClose]);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
 
   const update = (patch: Partial<Settings>) => {
     const settings = { ...state.settings, ...patch };
@@ -257,124 +304,161 @@ function SettingsPanel(props: {
     });
 
   return (
-    <div className="panel" id="settings" ref={ref} aria-label="Settings" role="group">
-      <div className="rows">
-        <label className="row">
-          <span>Change every</span>
-          <select
-            value={state.settings.intervalMinutes}
-            onChange={(e) => update({ intervalMinutes: Number(e.target.value) })}
-          >
-            {INTERVALS.map((i) => (
-              <option key={i.minutes} value={i.minutes}>
-                {i.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <Switch label="Shuffle" checked={state.settings.shuffle} onChange={(shuffle) => update({ shuffle })} />
-        <Switch
-          label="Pause on battery"
-          checked={state.settings.pauseOnBattery}
-          onChange={(pauseOnBattery) => update({ pauseOnBattery })}
-        />
-        <Switch label="Open at login" checked={autostart} onChange={toggleAutostart} />
-      </div>
-
-      <div className="rows">
-        <div className="row">
-          <span>Fit</span>
-        </div>
-        <Segmented
-          label="Fit"
-          value={state.settings.fit}
-          options={FITS}
-          onChange={(fit) => update({ fit })}
-          wide
-        />
-      </div>
-
-      <div className="rows">
-        <div className="row">
-          <span>Folders</span>
-          {state.folders.length > 0 && (
-            <button
-              className="icon-btn small"
-              aria-label="Rescan folders"
-              title="Rescan"
-              disabled={busy === "rescan"}
-              onClick={() => run("rescan", async () => setState(await api.rescan()))}
-            >
-              <span className={busy === "rescan" ? "spin" : undefined}>
-                <Icon name="refresh" size={13} />
-              </span>
-            </button>
-          )}
-        </div>
-        <ul className="folders">
-          {state.folders.map((f) => (
-            <li key={f} title={f}>
-              <Icon name="folder" size={14} />
-              <span>{folderName(f)}</span>
-              <button
-                className="icon-btn small"
-                aria-label={`Remove ${folderName(f)}`}
-                onClick={() => run("remove", async () => setState(await api.removeFolder(f)))}
+    <aside
+      ref={panel}
+      className={`drawer${open ? " open" : ""}`}
+      style={{ "--drawer": `${width.size}px` } as React.CSSProperties}
+      id="settings"
+      aria-label="Settings"
+      inert={!open}
+    >
+      <Resizer label="Settings width" area={width} measure={() => panel.current!.offsetWidth} />
+      <div className="drawer-body">
+        <header>
+          <h2>Settings</h2>
+          <button className="text-btn" onClick={onClose}>
+            Done
+          </button>
+        </header>
+        <Group title="Rotation">
+          <label className="row">
+            <RowText label="Change every" />
+            <span className="select">
+              <select
+                value={state.settings.intervalMinutes}
+                onChange={(e) => update({ intervalMinutes: Number(e.target.value) })}
               >
-                <Icon name="close" size={12} />
+                {INTERVALS.map((i) => (
+                  <option key={i.minutes} value={i.minutes}>
+                    {i.label}
+                  </option>
+                ))}
+              </select>
+              <Icon name="down" size={14} />
+            </span>
+          </label>
+          <Switch
+            label="Shuffle"
+            hint="Play in random order"
+            checked={state.settings.shuffle}
+            onChange={(shuffle) => update({ shuffle })}
+          />
+        </Group>
+
+        <Group title="Fit">
+          <Choice className="pills" name="Fit" options={FITS} value={state.settings.fit} onChange={(fit) => update({ fit })} />
+          <p className="fit-hint">{FITS.find((f) => f.value === state.settings.fit)?.hint}</p>
+        </Group>
+
+        <Group title="Theme">
+          <Choice className="pills" name="Theme" options={THEMES} value={state.settings.theme} onChange={(theme) => update({ theme })} />
+        </Group>
+
+        <Group title="System">
+          <Switch
+            label="Open at login"
+            hint={`Starts in the ${isMac ? "menu bar" : "system tray"}`}
+            checked={autostart}
+            onChange={toggleAutostart}
+          />
+          <Switch
+            label="Pause on battery"
+            hint="When unplugged"
+            checked={state.settings.pauseOnBattery}
+            onChange={(pauseOnBattery) => update({ pauseOnBattery })}
+          />
+        </Group>
+
+        <Group
+          title="Folders"
+          action={
+            state.folders.length > 0 && (
+              <button
+                className="text-btn"
+                title="Look for new files in your folders"
+                disabled={busy === "rescan"}
+                onClick={() => run("rescan", async () => setState(await api.rescan()))}
+              >
+                {busy === "rescan" ? "Refreshing…" : "Refresh"}
               </button>
-            </li>
-          ))}
-        </ul>
-        <button className="add" onClick={addFolder} disabled={busy === "add"}>
-          <Icon name="plus" size={14} />
-          Add folder
-        </button>
+            )
+          }
+        >
+          {state.folders.map((f) => {
+            const count = countLabel(state.items.filter((i) => isInside(i.path, f)).length);
+            const parent = folderParent(f);
+            return (
+              <div key={f} className="row" title={f}>
+                <RowText label={folderName(f)} hint={parent === "~" ? count : `${count} in ${parent}`} />
+                <button
+                  className="text-btn"
+                  aria-label={`Remove ${folderName(f)}`}
+                  title="Remove from Wall-X (files are kept)"
+                  disabled={busy === "remove"}
+                  onClick={() => run("remove", async () => setState(await api.removeFolder(f)))}
+                >
+                  Remove
+                </button>
+              </div>
+            );
+          })}
+          <button className="add" onClick={addFolder} disabled={busy === "add"}>
+            Add folder
+          </button>
+        </Group>
       </div>
-    </div>
+    </aside>
   );
 }
 
-function Segmented<T extends string>(props: {
-  label: string;
-  value: T;
-  options: { value: T; label: string }[];
-  onChange: (v: T) => void;
-  wide?: boolean;
-}) {
-  const index = Math.max(
-    0,
-    props.options.findIndex((o) => o.value === props.value),
-  );
-  const name = `seg-${props.label.toLowerCase()}`;
+function Group(props: { title: string; action?: ReactNode; children: ReactNode }) {
   return (
-    <div
-      className={`segmented${props.wide ? " wide" : ""}`}
-      role="radiogroup"
-      aria-label={props.label}
-      style={{ "--n": props.options.length, "--i": index } as React.CSSProperties}
-    >
-      <span className="knob" aria-hidden="true" />
-      {props.options.map((o) => (
-        <label key={o.value} className={o.value === props.value ? "on" : undefined}>
-          <input
-            type="radio"
-            name={name}
-            value={o.value}
-            checked={o.value === props.value}
-            onChange={() => props.onChange(o.value)}
-          />
-          {o.label}
+    <section className="group">
+      <div className="group-head">
+        <h3>{props.title}</h3>
+        {props.action}
+      </div>
+      {props.children}
+    </section>
+  );
+}
+
+/** A radio group whose highlight glides to the chosen option. */
+function Choice<T extends string>(props: {
+  className: string;
+  name: string;
+  options: { value: T; label: string }[];
+  value: T;
+  onChange: (value: T) => void;
+}) {
+  const { className, name, options, value, onChange } = props;
+  const group = useGlider<HTMLDivElement>(value);
+  return (
+    <div ref={group} className={`choice ${className}`} role="radiogroup" aria-label={name}>
+      <span className="glider" aria-hidden="true" />
+      {options.map((o) => (
+        <label key={o.value}>
+          <input type="radio" name={name} value={o.value} checked={o.value === value} onChange={() => onChange(o.value)} />
+          <span>{o.label}</span>
         </label>
       ))}
     </div>
   );
 }
 
-function Switch(props: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
+function RowText({ label, hint }: { label: string; hint?: string }) {
+  return (
+    <span className="row-text">
+      <span>{label}</span>
+      {hint && <small>{hint}</small>}
+    </span>
+  );
+}
+
+function Switch(props: { label: string; hint: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
     <label className="row">
-      <span>{props.label}</span>
+      <RowText label={props.label} hint={props.hint} />
       <input
         className="switch"
         type="checkbox"

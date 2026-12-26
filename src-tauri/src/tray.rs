@@ -36,6 +36,10 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         .show_menu_on_left_click(true)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "next" => {
+                // Nothing to rotate through yet: let the user add a folder.
+                if app.state::<AppState>().inner.lock().unwrap().items.is_empty() {
+                    return window::show(app);
+                }
                 let app = app.clone();
                 // Menu events arrive on the main thread; do the work off it.
                 tauri::async_runtime::spawn(async move {
@@ -56,8 +60,15 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             "quit" => app.exit(0),
             _ => {}
         });
-    if let Some(icon) = app.default_window_icon() {
-        tray = tray.icon(icon.clone());
+    // macOS colours a template image itself, to suit a light or dark menu bar.
+    #[cfg(target_os = "macos")]
+    {
+        tray = tray.icon_templated(tauri::include_image!("icons/menu-bar.png"));
+    }
+    // The colour icon reads well on both light and dark taskbars.
+    #[cfg(not(target_os = "macos"))]
+    {
+        tray = tray.icon(tauri::include_image!("icons/32x32.png"));
     }
     tray.build(app)?;
     Ok(())

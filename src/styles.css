@@ -1,24 +1,70 @@
 :root {
-  /* Graphite, dark only. */
-  --bg: #111113;
-  --card: #18191c;
-  --raised: #202125;
-  --well: #0c0c0e;
-  --hair: rgb(255 255 255 / 0.08);
-  --ink: #f4f4f5;
-  --ink2: #c4c4ca;
-  --ink3: #8f9099;
-  --ink4: #5d5e66;
-  --accent: oklch(0.74 0.15 255);
+  /* Dim: deep slate, a lighter frame around one darker sheet. */
+  --frame: #1b2831;
+  --bg: #181e25;
+  --bg-end: #1a2228;
+  --card: #262e35;
+  --well: #12171c;
+  --ink: #f1f4f5;
+  --ink2: #c0c8cd;
+  --ink3: #929da5;
+  --ink4: #66717a;
+  /* Lavender with dark purple on it. */
+  --accent: #c6a0fb;
+  --action: #c6a0fb;
+  --action-hover: #d4b6fd;
+  --on-action: #39105b;
   --danger: oklch(0.67 0.23 27);
+  /* Laid over any surface, for hover, selection and hairlines. */
+  --tint: 255 255 255;
+  --hair: rgb(var(--tint) / 0.08);
+  --knob: var(--ink3);
+  --shade: rgb(0 0 0 / 0.4);
   --ease: cubic-bezier(0.25, 1, 0.5, 1);
+  /* Goes a little past the end and settles. */
+  --spring: cubic-bezier(0.34, 1.5, 0.5, 1);
+  /* The sparkle from the app icon. */
+  --sparkle: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23c6a0fb' d='M12 0c1.3 7.2 4.8 10.700 12 12c-7.200 1.300-10.700 4.800-12 12c-1.300-7.200-4.800-10.700-12-12c7.200-1.300 10.700-4.800 12-12z'/%3E%3C/svg%3E");
   color-scheme: dark;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   font-size: 13px;
   line-height: 1.4;
   color: var(--ink);
-  background: var(--bg);
+  background: var(--frame);
   -webkit-font-smoothing: antialiased;
+}
+
+/* Dark: the gallery is true black, so OLED pixels switch off. */
+[data-theme="dark"] {
+  --frame: #111113;
+  --bg: #000;
+  --bg-end: #000;
+  --card: #1c1c1f;
+  --well: #000;
+  --ink: #f4f4f5;
+  --ink2: #c6c6ca;
+  --ink3: #98989f;
+  --ink4: #66666d;
+  --hair: rgb(var(--tint) / 0.11);
+}
+
+/* White: off-white, with a deeper purple where lavender would be too faint. */
+[data-theme="light"] {
+  --frame: #e9e9e6;
+  --bg: #f8f8f6;
+  --bg-end: #f8f8f6;
+  --card: #fff;
+  --well: #cdd0d1;
+  --ink: #1b2024;
+  --ink2: #41494f;
+  --ink3: #5d656b;
+  --ink4: #8b9298;
+  --accent: #8a54d6;
+  --tint: 0 0 0;
+  --hair: rgb(var(--tint) / 0.1);
+  --knob: #fff;
+  --shade: rgb(0 0 0 / 0.12);
+  color-scheme: light;
 }
 
 * { box-sizing: border-box; }
@@ -29,235 +75,338 @@ button:disabled { cursor: default; opacity: 0.4; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .app { display: flex; flex-direction: column; height: 100%; position: relative; }
-.loading { height: 100%; background: var(--bg); }
+.loading { height: 100%; background: var(--frame); }
 
-/* Toolbar: the only chrome. On macOS it is the title bar too. */
-.toolbar {
+/* Top strip: title bar and tabs in one. The chosen tab opens into the sheet. */
+.strip {
   flex: none;
-  height: 52px;
+  height: 38px;
   display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 0 12px 0 20px;
-  box-shadow: 0 1px 0 var(--hair);
+  align-items: flex-end;
+  gap: 6px;
+  padding: 0 12px;
   position: relative;
   z-index: 2;
 }
-.mac .toolbar { padding-left: 84px; }
-.now { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; }
-.now strong {
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: -0.005em;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.meta { color: var(--ink3); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.tools { display: flex; align-items: center; gap: 4px; }
-
-.icon-btn {
-  width: 30px;
-  height: 30px;
+.mac .strip { padding-left: 84px; }
+.settings-btn { margin: 0 0 5px auto; }
+/* Tabs and option rows: one shape glides between the choices. */
+.choice { position: relative; isolation: isolate; display: flex; }
+.choice label {
+  position: relative;
   display: grid;
   place-items: center;
-  border-radius: 8px;
-  color: var(--ink2);
-  transition: background-color 120ms ease, color 120ms ease;
-}
-.icon-btn:hover:not(:disabled), .icon-btn[aria-expanded="true"] { background: var(--raised); color: var(--ink); }
-.icon-btn.small { width: 24px; height: 24px; border-radius: 6px; color: var(--ink3); }
-
-/* The one primary control. On dark, it is the light one. */
-.primary {
-  height: 30px;
-  margin-left: 6px;
-  padding: 0 12px 0 10px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  border-radius: 8px;
-  font-weight: 600;
-  background: #ececee;
-  color: #111113;
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.6),
-    inset 0 -3px 5px -3px rgb(0 0 0 / 0.18),
-    0 0 0 1px rgb(255 255 255 / 0.07),
-    0 1px 2px rgb(0 0 0 / 0.3);
-  transition: background-color 160ms ease, translate 120ms ease;
-}
-.primary:hover:not(:disabled) { background: #fff; }
-.primary:active:not(:disabled) { translate: 0 1px; }
-
-/* Segmented: a raised knob sliding in a recessed well. */
-.segmented {
-  --pad: 2px;
-  position: relative;
-  display: grid;
-  grid-template-columns: repeat(var(--n), 1fr);
-  padding: var(--pad);
-  border-radius: 9px;
-  background: var(--well);
-  box-shadow: inset 0 0 0 1px var(--hair), inset 0 1px 2px rgb(0 0 0 / 0.4);
-}
-.segmented .knob {
-  position: absolute;
-  top: var(--pad);
-  bottom: var(--pad);
-  left: var(--pad);
-  width: calc((100% - var(--pad) * 2) / var(--n));
-  transform: translateX(calc(var(--i) * 100%));
-  border-radius: 7px;
-  background: #2c2d32;
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.09),
-    0 0 0 1px rgb(255 255 255 / 0.05),
-    0 1px 3px rgb(0 0 0 / 0.5);
-  transition: transform 260ms var(--ease);
-}
-.segmented label {
-  position: relative;
-  min-width: 48px;
-  padding: 4px 12px;
-  text-align: center;
-  font-size: 12px;
   font-weight: 550;
   color: var(--ink3);
-  border-radius: 7px;
   cursor: pointer;
-  transition: color 120ms ease;
+  transition: color 160ms ease;
 }
-.segmented label:hover { color: var(--ink2); }
-.segmented label.on { color: var(--ink); }
-.segmented input { position: absolute; opacity: 0; pointer-events: none; }
-.segmented label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -1px; }
-.segmented.wide label { min-width: 0; padding: 5px 0; }
+.choice label:hover, .tabs label:has(:checked) { color: var(--ink); }
+.choice label span { transition: transform 260ms var(--spring); }
+.choice label:active span { transform: scale(0.93); transition-duration: 80ms; }
+.choice label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.choice input { position: absolute; opacity: 0; pointer-events: none; }
+.glider { position: absolute; z-index: -1; }
+/* The front edge leads and the back one catches up. */
+.glider[data-glide="right"] { transition: right 200ms var(--ease), left 420ms var(--ease), top 260ms var(--ease); }
+.glider[data-glide="left"] { transition: left 200ms var(--ease), right 420ms var(--ease), top 260ms var(--ease); }
 
-/* Settings popover, anchored under its button. */
-.anchor { position: relative; }
-.panel {
+.tabs { height: 34px; }
+.tabs label { min-width: 104px; padding: 0 16px; border-radius: 12px 12px 0 0; }
+.tabs .glider { border-radius: 12px 12px 0 0; background: var(--bg); box-shadow: inset 0 1px 0 var(--hair); }
+/* The small outward curves where the tab meets the sheet. */
+.tabs .glider::before, .tabs .glider::after { content: ""; position: absolute; bottom: 0; width: 12px; height: 12px; }
+.tabs .glider::before { right: 100%; background: radial-gradient(circle at 0 0, transparent 11.5px, var(--bg) 12px); }
+.tabs .glider::after { left: 100%; background: radial-gradient(circle at 100% 0, transparent 11.5px, var(--bg) 12px); }
+
+.body { flex: 1; min-height: 0; display: flex; padding: 0 6px 6px; }
+.sheet {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  border-radius: 12px;
+  overflow: hidden;
+  background: linear-gradient(var(--bg), var(--bg-end));
+}
+.sheet h2, .drawer h2 { margin: 0; font-size: 14px; font-weight: 600; white-space: nowrap; }
+.hint { color: var(--ink3); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Everything else is a quiet button that says what it does. */
+.text-btn {
+  height: 28px;
+  padding: 0 11px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+  border-radius: 9px;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--ink2);
+  transition: background-color 120ms ease, color 120ms ease, transform 260ms var(--spring);
+}
+.text-btn:active:not(:disabled), .add:active:not(:disabled), .display:active { transform: scale(0.95); transition-duration: 120ms, 120ms, 80ms; }
+.settings-btn svg { transition: rotate 420ms var(--spring); }
+.settings-btn:hover svg { rotate: 30deg; }
+.settings-btn[aria-expanded="true"] svg { rotate: 90deg; }
+.controls .text-btn svg { animation: swap 280ms var(--spring); }
+@keyframes swap { from { opacity: 0; scale: 0.4; } }
+.text-btn:hover:not(:disabled), .text-btn[aria-expanded="true"] { background: rgb(var(--tint) / 0.09); color: var(--ink); }
+
+/* The main button of an empty window. */
+.primary {
+  height: 36px;
+  padding: 0 16px;
+  flex: none;
+  border-radius: 11px;
+  font-weight: 600;
+  color: var(--on-action);
+  background: linear-gradient(var(--action-hover), var(--action) 70%);
+  transition: transform 260ms var(--spring), filter 160ms ease;
+}
+.primary:hover { filter: brightness(1.06); }
+.primary:active { transform: scale(0.96); transition-duration: 80ms, 160ms; }
+
+/* Set wallpaper: holds the picked picture, which opens up to the whole button.
+   The picture is laid out at its open size and scaled down to rest, and a clip
+   moves in step with it, so nothing is laid out again on the way. */
+.set {
+  --w: 168;
+  --move: 380ms cubic-bezier(0.3, 0.7, 0.2, 1);
+  position: relative;
+  isolation: isolate;
+  flex: none;
+  width: calc(var(--w) * 1px);
+  height: 36px;
+  border-radius: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--on-action);
+  background: rgb(var(--tint) / 0.08);
+  transition: transform 260ms var(--spring), color 240ms ease;
+}
+.set:active { transform: scale(0.97); }
+/* The lavender is its own layer, because a gradient cannot fade to grey. */
+.set::before {
+  content: "";
   position: absolute;
-  top: calc(100% + 8px);
-  right: -4px;
-  width: 288px;
-  max-height: calc(100vh - 72px);
-  overflow-y: auto;
-  padding: 4px;
-  border-radius: 14px;
-  background: var(--card);
-  box-shadow:
-    0 0 0 1px var(--hair),
-    0 1px 2px rgb(0 0 0 / 0.3),
-    0 16px 40px -12px rgb(0 0 0 / 0.7);
-  transform-origin: top right;
-  animation: pop 180ms var(--ease);
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(var(--action-hover), var(--action) 70%);
+  transition: opacity 240ms ease;
 }
-@keyframes pop {
-  from { opacity: 0; transform: scale(0.97) translateY(-4px); }
+.set-pic {
+  position: absolute;
+  inset: 0;
+  color: #fff;
+  clip-path: inset(4px 4px 4px calc(100% - 50px) round 7px);
+  transition: clip-path var(--move), opacity 240ms ease;
 }
-.rows { padding: 6px 8px; display: flex; flex-direction: column; gap: 2px; }
-.rows + .rows { box-shadow: 0 -1px 0 var(--hair); }
-.row {
-  min-height: 32px;
+.set-photo {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  background: var(--on-action);
+  transform-origin: 100% 50%;
+  transform: translate(-4px, -50%) scale(calc(46 / var(--w)));
+  transition: transform var(--move);
+}
+/* Keeps the label readable on any picture. */
+.set-photo::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgb(18 8 32 / 0.78), rgb(18 8 32 / 0.5) 60%, rgb(18 8 32 / 0.12));
+  opacity: 0;
+  transition: opacity 240ms ease;
+}
+.set-pic .thumb { position: absolute; inset: 0; display: block; aspect-ratio: auto; background: none; }
+.set-pic .thumb img { animation: none; }
+.set-pic .thumb-placeholder { display: none; }
+/* Appears under the flying copy, just before that is taken away. */
+.set-new { position: absolute; inset: 0; animation: land 1ms 370ms both; }
+@keyframes land { from { opacity: 0; } }
+
+/* Two lines, one showing; "Done" rolls up into place. */
+.set-label { position: absolute; inset: 0 0 0 14px; display: grid; align-items: center; }
+.set-label > span {
+  grid-area: 1 / 1;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  color: var(--ink2);
+  gap: 4px;
+  transition: transform 300ms var(--ease), opacity 180ms ease;
 }
-.rows .segmented { margin: 2px 0 6px; }
+.set-label > span:last-child { gap: 6px; opacity: 0; transform: translateY(14px); }
+.set-label path { fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; }
+.set.done .set-label > span:first-child { opacity: 0; transform: translateY(-14px); }
+.set.done .set-label > span:last-child { opacity: 1; transform: none; }
+.set.done .set-label path { stroke-dashoffset: 0; transition: stroke-dashoffset 260ms 140ms ease-out; }
 
+/* Open: pointed at, being set, or just set. */
+.set.open .set-pic, .set:not([aria-disabled="true"]):is(:hover, :focus-visible) .set-pic { clip-path: inset(0px 0px 0px calc(0% + 0px) round 11px); }
+.set.open .set-photo, .set:not([aria-disabled="true"]):is(:hover, :focus-visible) .set-photo { transform: translate(0px, -50%) scale(1); }
+.set.open .set-photo::after, .set:not([aria-disabled="true"]):is(:hover, :focus-visible) .set-photo::after { opacity: 1; }
+
+/* Nothing new picked: waits quietly. */
+.set[aria-disabled="true"] { color: var(--ink3); cursor: default; }
+.set[aria-disabled="true"]::before { opacity: 0; }
+.set[aria-disabled="true"] .set-pic { opacity: 0.6; }
+.set[aria-disabled="true"]:active { transform: none; }
+
+/* The picture on its way from the gallery to the button. */
+.flyer { position: fixed; z-index: 10; pointer-events: none; }
+.flyer img { width: 100%; height: 100%; display: block; object-fit: cover; border-radius: 14px; transform-origin: 0 0; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* Settings sit straight on the window frame and push the gallery over. */
+.drawer {
+  /* Always leaves the gallery room, however small the window. */
+  --shown: min(var(--drawer), calc(100vw - 400px));
+  position: relative;
+  flex: none;
+  width: 0;
+  overflow: hidden;
+  visibility: hidden;
+  transition: width 280ms var(--ease), visibility 0s 280ms;
+}
+.drawer.open { width: var(--shown); visibility: visible; transition: width 280ms var(--ease); }
+[data-resizing] .drawer { transition: none; }
+[data-resizing] * { cursor: col-resize !important; }
+
+/* Drag handle: only a line, which shows when the pointer is on it. */
+.resizer { position: absolute; z-index: 1; inset: 0 auto 0 0; width: 12px; cursor: col-resize; touch-action: none; outline: none; }
+.resizer::before { content: ""; position: absolute; inset: 14px auto 14px 4px; width: 2px; border-radius: 1px; transition: background-color 160ms ease; }
+.resizer:hover::before, .resizer:focus-visible::before, [data-resizing] .resizer::before { background: var(--accent); }
+/* One rhythm: 16px either side of each line, 8px under each heading. */
+.drawer-body { width: var(--shown); height: 100%; padding: 0 18px 16px 20px; overflow-y: auto; }
+.drawer header { height: 52px; display: flex; align-items: center; justify-content: space-between; }
+/* Text buttons line up with the controls by their label, not their padding. */
+.drawer header .text-btn, .group .text-btn { margin-right: -11px; }
+.group { padding: 14px 0 16px; }
+.group + .group { border-top: 1px solid var(--hair); }
+.group:last-child { padding-bottom: 0; }
+.group-head { height: 20px; margin-bottom: 8px; display: flex; align-items: center; justify-content: space-between; }
+.group h3 { margin: 0; font-size: 12px; font-weight: 600; color: var(--ink3); }
+@keyframes pop {
+  from { opacity: 0; transform: translateY(6px); }
+}
+.row { min-height: 28px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.row + .row { margin-top: 12px; }
+.row-text { min-width: 0; display: flex; flex-direction: column; }
+/* Hints wrap when the panel is narrow, rather than being cut short. */
+.row-text > * { overflow-wrap: anywhere; line-height: 1.35; }
+.row-text small { font-size: 11.5px; color: var(--ink3); }
+
+/* Equal parts in a shallow tray, in line with everything else. */
+.pills { padding: 3px; border-radius: 11px; background: var(--well); box-shadow: inset 0 0 0 1px var(--hair); }
+.pills label { flex: 1 1 0; min-width: 0; height: 28px; border-radius: 8px; font-size: 12px; color: var(--ink2); }
+.pills label:has(:checked) { color: var(--on-action); }
+.pills .glider { border-radius: 8px; background: linear-gradient(var(--action-hover), var(--action) 70%); }
+.fit-hint { margin: 8px 0 0; font-size: 11.5px; color: var(--ink3); }
+
+.select { position: relative; }
+.select svg { position: absolute; right: 0; top: 50%; translate: 0 -50%; color: var(--ink3); pointer-events: none; }
 select {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 28px;
   font: inherit;
+  font-size: 12px;
+  font-weight: 550;
   color: var(--ink);
-  background: var(--raised);
+  background: none;
   border: 0;
-  box-shadow: inset 0 0 0 1px var(--hair);
-  border-radius: 7px;
-  padding: 4px 8px;
+  border-radius: 14px;
+  padding: 0 16px 0 10px;
+  text-align: right;
+  text-align-last: right;
   cursor: pointer;
 }
 
+/* The knob gives under the finger, and lights a sparkle when on. */
 .switch {
   appearance: none;
   -webkit-appearance: none;
   flex: none;
   margin: 0;
-  width: 30px;
-  height: 18px;
+  width: 40px;
+  height: 24px;
   border-radius: 9px;
   background: var(--well);
-  box-shadow: inset 0 0 0 1px var(--hair), inset 0 1px 2px rgb(0 0 0 / 0.4);
+  box-shadow: inset 0 0 0 1px var(--hair), inset 0 1px 2px var(--shade);
   position: relative;
   cursor: pointer;
-  transition: background-color 200ms var(--ease);
+  transition: background-color 200ms ease;
+}
+.switch::before, .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; }
+.switch::before {
+  border-radius: 6.5px;
+  background: var(--knob);
+  box-shadow: 0 1px 2px var(--shade);
+  transition: left 300ms var(--spring), width 200ms var(--ease), background-color 200ms ease;
 }
 .switch::after {
-  content: "";
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: var(--ink3);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.4);
-  transition: transform 220ms var(--ease), background-color 200ms ease;
+  background: var(--sparkle) center / 12px no-repeat;
+  scale: 0;
+  rotate: -120deg;
+  transition: left 300ms var(--spring), scale 260ms var(--ease), rotate 420ms var(--ease);
 }
-.switch:checked { background: #ececee; }
-.switch:checked::after { transform: translateX(12px); background: #18191c; }
+.switch:active::before { width: 23px; }
+.switch:checked { background: var(--action); }
+.switch:checked::before { left: 19px; background: var(--on-action); }
+.switch:checked:active::before { left: 14px; }
+.switch:checked::after { left: 19px; scale: 1; rotate: 0deg; }
+.switch:checked:active::after { left: 16.5px; }
 
-.folders { list-style: none; margin: 0; padding: 0; }
-.folders li {
-  height: 30px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 2px 0 6px;
-  margin: 0 -6px;
-  border-radius: 7px;
-  color: var(--ink3);
-}
-.folders li span { flex: 1; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.folders li .icon-btn { opacity: 0; }
-.folders li:hover { background: var(--raised); }
-.folders li:hover .icon-btn, .folders li .icon-btn:focus-visible { opacity: 1; }
 .add {
-  height: 30px;
+  height: 32px;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 0 6px;
-  margin: 2px -6px 0;
-  border-radius: 7px;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  margin: 8px 0 2px;
+  border-radius: 10px;
+  font-weight: 550;
   color: var(--ink2);
+  box-shadow: inset 0 0 0 1px var(--hair);
+  transition: background-color 120ms ease, color 120ms ease, transform 260ms var(--spring);
 }
-.add:hover:not(:disabled) { background: var(--raised); color: var(--ink); }
-.spin { display: grid; animation: spin 0.8s linear infinite; }
-@keyframes spin { to { transform: rotate(360deg); } }
+.add:hover:not(:disabled) { background: rgb(var(--tint) / 0.07); color: var(--ink); }
 
 /* Gallery */
 .grid {
+  position: relative;
   flex: 1;
   overflow-y: auto;
-  padding: 16px 20px 24px;
+  min-height: 0;
+  padding: 4px 14px 16px;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
   gap: 12px;
+  /* Scroll when there is no room; never squash the cards. */
+  grid-auto-rows: max-content;
   align-content: start;
 }
 .card {
   position: relative;
   display: block;
-  border-radius: 12px;
+  width: 100%;
+  transform-origin: 0 0;
+  border-radius: 14px;
   overflow: hidden;
   box-shadow: 0 0 0 1px var(--hair);
   transition: box-shadow 160ms ease;
 }
-.card:hover { box-shadow: 0 0 0 1px rgb(255 255 255 / 0.18); }
-.card.active { box-shadow: 0 0 0 2px var(--accent); }
-.card:focus-visible { outline-offset: 3px; }
+.card:hover { box-shadow: 0 0 0 1px rgb(var(--tint) / 0.18); }
+.card.selected { box-shadow: 0 0 0 2px var(--accent); }
+.card:focus-visible { outline-offset: 4px; }
 .thumb {
   aspect-ratio: 16 / 10;
   background: var(--card);
@@ -268,40 +417,25 @@ select {
 @keyframes fade { from { opacity: 0; } }
 .thumb-placeholder { color: var(--ink4); font-size: 12px; }
 
-.tags { position: absolute; top: 8px; left: 8px; display: flex; gap: 4px; }
-.tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 20px;
-  padding: 0 7px;
-  border-radius: 6px;
-  font-size: 11px;
-  font-weight: 600;
-  color: #fff;
-  background: rgb(10 10 12 / 0.55);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-}
-.tag.live i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
-
-/* The name appears on hover, over a fade that keeps it legible. */
-.name {
+/* What kind of file it is: plain text on a soft shadow, no boxes. */
+.caption {
   position: absolute;
-  inset: auto 0 0 0;
-  padding: 24px 10px 8px;
-  font-size: 12px;
-  font-weight: 550;
+  inset: auto 0 0;
+  height: 56px;
+  padding: 0 12px 9px;
+  display: flex;
+  align-items: flex-end;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 14px;
   color: #fff;
-  text-align: left;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  background: linear-gradient(to top, rgb(0 0 0 / 0.65), transparent);
-  opacity: 0;
-  transition: opacity 160ms ease;
+  background: linear-gradient(transparent, rgb(0 0 0 / 0.12) 35%, rgb(0 0 0 / 0.55));
 }
-.card:hover .name, .card:focus-visible .name { opacity: 1; }
+.caption .current { margin-left: auto; }
+.caption svg { height: 14px; margin-left: -1px; }
+
+.none { grid-column: 1 / -1; margin: 80px 0; text-align: center; color: var(--ink3); }
 
 .empty {
   flex: 1;
@@ -313,9 +447,44 @@ select {
   padding: 40px;
   text-align: center;
 }
+.empty svg { color: var(--ink4); }
 .empty h1 { margin: 0; font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
 .empty p { margin: 0 0 14px; color: var(--ink3); }
-.empty .primary { margin: 0; }
+
+/* Above the gallery: which display to set, and playback. */
+.bar { flex: none; height: 52px; padding: 0 14px; display: flex; align-items: center; gap: 14px; }
+.controls { flex: none; margin-left: auto; display: flex; align-items: center; gap: 6px; }
+.displays { min-width: 0; display: flex; gap: 2px; margin-left: -6px; overflow-x: auto; scrollbar-width: none; }
+.display {
+  flex: 0 1 auto;
+  min-width: 58px;
+  height: 34px;
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 9px;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--ink3);
+  transition: background-color 120ms ease, color 120ms ease, transform 260ms var(--spring);
+}
+.display:hover { color: var(--ink); }
+.display[aria-pressed="true"] { background: rgb(var(--tint) / 0.1); color: var(--ink); }
+.display:focus-visible { outline-offset: -2px; }
+.display:first-child { flex: none; }
+.display-face { flex: none; height: 20px; border-radius: 3px; overflow: hidden; background: var(--well); box-shadow: 0 0 0 1px rgb(var(--tint) / 0.2); }
+.display-face .thumb { height: 100%; aspect-ratio: auto; background: none; }
+.display-face .thumb-placeholder { display: none; }
+.display-name { min-width: 0; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* With settings open in a small window. */
+@container (max-width: 560px) {
+  .wide-only { display: none; }
+  .set { --w: 102; }
+  .display { padding: 0 8px; }
+  .display-name { max-width: 84px; }
+}
 
 .toast {
   position: absolute;
@@ -333,6 +502,8 @@ select {
   color: var(--ink2);
   animation: pop 180ms var(--ease);
 }
+.icon-btn { flex: none; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; color: var(--ink3); transition: color 120ms ease; }
+.icon-btn:hover { color: var(--ink); }
 .toast::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--danger); }
 
 @media (prefers-reduced-motion: reduce) {

@@ -4,19 +4,23 @@ A small wallpaper manager for **macOS** and **Windows**, built with [Tauri 2](ht
 
 - Sets wallpapers through each OS's own API, on every display, at full resolution (4K, 5K, 8K…).
 - **Live wallpapers:** plays MP4 / MOV videos (plus WebM on Windows) behind the desktop icons, looping, muted,
-  at the video's own frame rate and resolution. One decode is shared across all displays.
+  at the video's own frame rate and resolution. Displays showing the same video share one decode.
 - **Pause / Resume** from the menu bar or tray, or from the window: freezes the video and stops the timer.
+- Click a wallpaper to pick it, then **Set wallpaper** to use it.
 - Rotates on a schedule (or never), in order or shuffled. Shuffle shows every image once before any repeats.
 - Fill / Fit / Stretch / Center.
+- Three themes: Dark (true black, for OLED), Dim and White (off-white).
+- **A wallpaper per display:** with more than one display connected, choose one above the gallery, then set a wallpaper.
+  Unplugged displays get theirs back when they return.
+- Opens at login by default (quietly, in the tray). Turn it off in Settings.
 - Lives in the menu bar / system tray, with **Next Wallpaper**, **Open** and **Quit**.
-- Can open at login (starts hidden in the tray).
 
 ## Why it uses little power
 
 | What | How |
 | --- | --- |
 | No webview while hidden | Closing the window **destroys** it. Only the small Rust process stays in the tray. |
-| No polling | The scheduler sleeps until the next change is due and uses no CPU in between. |
+| Next to no polling | The scheduler sleeps until the next change is due. Displays are only checked (every 2 s) while the window is open, a video plays, or displays have their own wallpapers. |
 | Battery aware | "Pause on battery" skips scheduled changes, and freezes live wallpapers, while a laptop is unplugged. |
 | Hardware video decoding | macOS plays through AVFoundation (`AVPlayerLayer`), Windows through WebView2/Chromium. Both decode on the graphics chip. |
 | Paused when hidden | Live wallpapers pause when a full-screen app, the lock screen or a sleeping display hides them. |
@@ -62,12 +66,17 @@ cd src-tauri && cargo test
 src/                     React UI (only runs while the window is open)
   App.tsx                settings, folders, wallpaper grid
   Thumbnail.tsx          loads thumbnails lazily
+  useGlider.ts           moves the highlight in tabs and option rows
+  SetButton.tsx          "Set wallpaper", with a picture of the picked one
+  useGlidingGrid.ts      cards glide when the number of columns changes
+  Resizer.tsx            drag handle for the settings panel
   api.ts                 typed wrappers around the Rust commands
 src-tauri/
   src/lib.rs             app setup, plugins, keeps running in the tray
   src/commands.rs        commands the UI calls (add folder, set wallpaper, ...)
   src/scheduler.rs       sleep-based rotation timer
   src/state.rs           shared state + next-image picking (order / shuffle bag)
+  src/displays.rs        notices displays being plugged in or out
   src/library.rs         folder scan (reads headers only)
   src/thumbs.rs          cached thumbnail generation
   src/power.rs           battery detection
@@ -81,7 +90,8 @@ src-tauri/
 public/live.html, live.js  the page Windows uses to play live wallpapers
   src/tray.rs, window.rs tray menu, window that is created and destroyed on demand
   capabilities/          the permissions the UI has
-assets/app-icon.svg      icon source (`npx tauri icon assets/app-icon.svg` to regenerate)
+assets/app-icon.svg      icon source; the sizes made from it are in `src-tauri/icons`
+                         (`menu-bar.png` is the one-colour macOS menu bar version)
 ```
 
 Settings live in the OS app-config folder (`config.json`), thumbnails in the app-cache folder.
@@ -95,3 +105,7 @@ Settings live in the OS app-config folder (`config.json`), thumbnails in the app
   If Explorer restarts, choose the wallpaper again.
 - HEIC/TIFF files are listed on macOS (it can display them), but show no thumbnail in the grid.
 - Linux is not supported yet. `platform/mod.rs` is where a backend would go.
+
+## Credits
+
+Icons: [Solar](https://www.figma.com/community/file/1166831539721848736) by 480 Design, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
