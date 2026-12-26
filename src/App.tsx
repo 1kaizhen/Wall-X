@@ -24,11 +24,13 @@ const FITS: { value: FitMode; label: string }[] = [
   { value: "center", label: "Center" },
 ];
 
+type Filter = "all" | "uhd" | "live";
+
 const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 
 export default function App() {
   const [state, setState] = useState<Snapshot | null>(null);
-  const [onlyUhd, setOnlyUhd] = useState(false);
+  const [filter, setFilter] = useState<Filter>("all");
   const [autostart, setAutostart] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -40,6 +42,7 @@ export default function App() {
     isEnabled().then(setAutostart).catch(() => {});
     const unlisteners = [
       listen("library-changed", refresh),
+      listen<boolean>("pause-changed", (e) => setState((s) => (s ? { ...s, paused: e.payload } : s))),
       listen<string>("wallpaper-changed", (e) =>
         setState((s) => (s ? { ...s, current: e.payload } : s)),
       ),
@@ -59,13 +62,23 @@ export default function App() {
     }
   }, []);
 
-  const images = useMemo(() => {
-    const all = state?.images ?? [];
-    return onlyUhd ? all.filter(isUhd) : all;
-  }, [state, onlyUhd]);
+  const counts = useMemo(() => {
+    const all = state?.items ?? [];
+    return {
+      all: all.length,
+      uhd: all.filter(isUhd).length,
+      live: all.filter((i) => i.kind === "video").length,
+    };
+  }, [state]);
 
-  const uhdCount = useMemo(() => state?.images.filter(isUhd).length ?? 0, [state]);
-  const current = state?.images.find((i) => i.path === state.current);
+  const items = useMemo(() => {
+    const all = state?.items ?? [];
+    if (filter === "uhd") return all.filter(isUhd);
+    if (filter === "live") return all.filter((i) => i.kind === "video");
+    return all;
+  }, [state, filter]);
+
+  const current = state?.items.find((i) => i.path === state.current);
 
   const addFolder = () =>
     run("add", async () => {
@@ -176,9 +189,12 @@ export default function App() {
       <main className="main">
         <header className="topbar">
           <div className="now">
-            <span className="eyebrow">Current wallpaper</span>
+            <span className="eyebrow">
+              {current?.kind === "video" ? "Live wallpaper" : "Current wallpaper"}
+              {state.paused && " · Paused"}
+            </span>
             <strong>{current?.name ?? "None set by Wall-X"}</strong>
-            {current && (
+            {current && current.width > 0 && (
               <span className="meta">
                 {current.width} × {current.height}
               </span>
@@ -186,16 +202,35 @@ export default function App() {
           </div>
           <div className="actions">
             <div className="filter" role="tablist">
-              <button role="tab" aria-selected={!onlyUhd} className={!onlyUhd ? "active" : ""} onClick={() => setOnlyUhd(false)}>
-                All <span>{state.images.length}</span>
-              </button>
-              <button role="tab" aria-selected={onlyUhd} className={onlyUhd ? "active" : ""} onClick={() => setOnlyUhd(true)}>
-                4K+ <span>{uhdCount}</span>
-              </button>
+              {(
+                [
+                  ["all", "All"],
+                  ["uhd", "4K+"],
+                  ["live", "Live"],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  role="tab"
+                  aria-selected={filter === key}
+                  className={filter === key ? "active" : ""}
+                  onClick={() => setFilter(key)}
+                >
+                  {label} <span>{counts[key]}</span>
+                </button>
+              ))}
             </div>
             <button
+              className="secondary"
+              aria-pressed={state.paused}
+              disabled={!state.items.length}
+              onClick={() => run("pause", async () => setState(await api.setPaused(!state.paused)))}
+            >
+              {state.paused ? "Resume" : "Pause"}
+            </button>
+            <button
               className="primary"
-              disabled={!state.images.length || busy === "next"}
+              disabled={!state.items.length || busy === "next"}
               onClick={() => run("next", api.next)}
             >
               {busy === "next" ? "Changing…" : "Next wallpaper"}
@@ -212,12 +247,12 @@ export default function App() {
           </div>
         )}
 
-        {state.images.length === 0 ? (
+        {state.items.length === 0 ? (
           <div className="empty">
             <h1>Add your wallpapers</h1>
             <p>
-              Pick a folder of images. Wall-X reads JPG, PNG, WebP and BMP at any resolution, including 4K and
-              above, and sets them at full quality.
+              Pick a folder of images or videos. Wall-X sets JPG, PNG, WebP and BMP images at full quality, and
+              plays MP4 and MOV videos as live wallpapers, including 4K and above.
             </p>
             <button className="primary" onClick={addFolder}>
               Add folder
@@ -225,19 +260,23 @@ export default function App() {
           </div>
         ) : (
           <div className="grid">
-            {images.map((img) => {
-              const badge = resolutionLabel(img.width, img.height);
-              const active = img.path === state.current;
+            {items.map((item) => {
+              const badge = resolutionLabel(item.width, item.height);
+              const active = item.path === state.current;
+              const size = item.width > 0 ? ` — ${item.width} × ${item.height}` : "";
               return (
                 <button
-                  key={img.path}
+                  key={item.path}
                   className={`card${active ? " active" : ""}`}
-                  title={`${img.name} — ${img.width} × ${img.height}`}
-                  onClick={() => run("set", () => api.setWallpaper(img.path))}
+                  title={`${item.name}${size}`}
+                  onClick={() => run("set", () => api.setWallpaper(item.path))}
                 >
-                  <Thumbnail path={img.path} alt={img.name} />
-                  {badge && <span className="badge">{badge}</span>}
-                  <span className="caption">{img.name}</span>
+                  <Thumbnail path={item.path} alt={item.name} />
+                  <span className="badges">
+                    {item.kind === "video" && <span className="badge live">Live</span>}
+                    {badge && <span className="badge">{badge}</span>}
+                  </span>
+                  <span className="caption">{item.name}</span>
                 </button>
               );
             })}

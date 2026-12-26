@@ -9,18 +9,23 @@ export interface Settings {
   pauseOnBattery: boolean;
 }
 
-export interface ImageInfo {
+export type MediaKind = "image" | "video";
+
+export interface MediaInfo {
   path: string;
   name: string;
+  /** 0 when a video's size could not be read. */
   width: number;
   height: number;
+  kind: MediaKind;
 }
 
 export interface Snapshot {
   folders: string[];
   settings: Settings;
   current: string | null;
-  images: ImageInfo[];
+  items: MediaInfo[];
+  paused: boolean;
 }
 
 export const api = {
@@ -30,6 +35,7 @@ export const api = {
   rescan: () => invoke<Snapshot>("rescan"),
   setWallpaper: (path: string) => invoke<void>("set_wallpaper", { path }),
   next: () => invoke<void>("next_wallpaper"),
+  setPaused: (paused: boolean) => invoke<Snapshot>("set_paused", { paused }),
   updateSettings: (settings: Settings) => invoke<Snapshot>("update_settings", { settings }),
 };
 
@@ -56,4 +62,4 @@ export function resolutionLabel(width: number, height: number): string | null {
   return null;
 }
 
-export const isUhd = (img: ImageInfo) => Math.max(img.width, img.height) >= 3840;
+export const isUhd = (item: MediaInfo) => Math.max(item.width, item.height) >= 3840;

@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Wall-X Live</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
+      video { display: block; width: 100%; height: 100%; }
+    </style>
+  </head>
+  <body>
+    <!-- Used by Windows live wallpapers. macOS plays videos natively. -->
+    <video id="v" muted loop autoplay playsinline disablepictureinpicture disableremoteplayback></video>
+    <script src="live.js"></script>
+  </body>
+</html>

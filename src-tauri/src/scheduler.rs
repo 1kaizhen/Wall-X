@@ -22,6 +22,9 @@ pub async fn run(app: AppHandle) {
 
         tokio::select! {
             _ = tokio::time::sleep(Duration::from_secs(u64::from(minutes) * 60)) => {
+                if state.paused.load(std::sync::atomic::Ordering::SeqCst) {
+                    continue;
+                }
                 if pause_on_battery
                     && tauri::async_runtime::spawn_blocking(power::on_battery)
                         .await

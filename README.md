@@ -3,6 +3,9 @@
 A small wallpaper manager for **macOS** and **Windows**, built with [Tauri 2](https://v2.tauri.app), Rust and React.
 
 - Sets wallpapers through each OS's own API, on every display, at full resolution (4K, 5K, 8K…).
+- **Live wallpapers:** plays MP4 / MOV videos (plus WebM on Windows) behind the desktop icons, looping, muted,
+  at the video's own frame rate and resolution. One decode is shared across all displays.
+- **Pause / Resume** from the menu bar or tray, or from the window: freezes the video and stops the timer.
 - Rotates on a schedule (or never), in order or shuffled. Shuffle shows every image once before any repeats.
 - Fill / Fit / Stretch / Center.
 - Lives in the menu bar / system tray, with **Next Wallpaper**, **Open** and **Quit**.
@@ -14,7 +17,10 @@ A small wallpaper manager for **macOS** and **Windows**, built with [Tauri 2](ht
 | --- | --- |
 | No webview while hidden | Closing the window **destroys** it. Only the small Rust process stays in the tray. |
 | No polling | The scheduler sleeps until the next change is due and uses no CPU in between. |
-| Battery aware | "Pause on battery" skips scheduled changes while a laptop is unplugged. |
+| Battery aware | "Pause on battery" skips scheduled changes, and freezes live wallpapers, while a laptop is unplugged. |
+| Hardware video decoding | macOS plays through AVFoundation (`AVPlayerLayer`), Windows through WebView2/Chromium. Both decode on the graphics chip. |
+| Paused when hidden | Live wallpapers pause when a full-screen app, the lock screen or a sleeping display hides them. |
+| Display can still sleep | The video never keeps the screen awake. |
 | No 4K decoding in the UI | Sizes are read from file headers. The grid shows cached 480 px thumbnails, made once, at most 2 at a time, and only for images scrolled into view. |
 | Originals go straight to the OS | Images are never re-encoded. On Windows, Wall-X also sets `JPEGImportQuality=100`, so Windows stops re-compressing JPEG wallpapers to 85%. |
 | Small release binary | `opt-level = "s"`, LTO, stripped symbols, only the image decoders it needs. |
@@ -67,6 +73,12 @@ src-tauri/
   src/power.rs           battery detection
   src/platform/macos.rs  NSWorkspace setDesktopImageURL, per screen
   src/platform/windows.rs IDesktopWallpaper COM API, all monitors
+  src/platform/macos_video.rs   live wallpaper: desktop-level windows + AVQueuePlayer/AVPlayerLooper
+  src/platform/windows_video.rs live wallpaper: WebView2 windows re-parented behind the icons
+  src/live.rs            starts/stops live wallpapers; watchdog for pause-when-hidden
+  src/pause.rs           pause / resume (tray + UI)
+  src/mp4.rs             reads a video's size from its MP4/MOV header
+public/live.html, live.js  the page Windows uses to play live wallpapers
   src/tray.rs, window.rs tray menu, window that is created and destroyed on demand
   capabilities/          the permissions the UI has
 assets/app-icon.svg      icon source (`npx tauri icon assets/app-icon.svg` to regenerate)
@@ -77,5 +89,9 @@ Settings live in the OS app-config folder (`config.json`), thumbnails in the app
 ## Known limits
 
 - **macOS Spaces:** macOS only lets apps set the wallpaper of the *current* Space on each display. Other Spaces keep their own wallpaper.
+- **Frame rate:** a live wallpaper plays at the video's own rate. On a 120 Hz display, 30 and 60 fps videos map
+  cleanly onto the refresh rate, and 120 fps videos play at a full 120.
+- **Live wallpapers on Windows** use the same "behind the desktop icons" technique as other live-wallpaper apps.
+  If Explorer restarts, choose the wallpaper again.
 - HEIC/TIFF files are listed on macOS (it can display them), but show no thumbnail in the grid.
 - Linux is not supported yet. `platform/mod.rs` is where a backend would go.

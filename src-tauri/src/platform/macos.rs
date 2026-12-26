@@ -10,19 +10,27 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use tauri::AppHandle;
 
-pub fn set_wallpaper(app: &AppHandle, path: &Path, fit: FitMode) -> Result<(), String> {
-    // AppKit's screen list must be read on the main thread.
+/// Runs `f` on the main thread (where AppKit must be used) and returns its result.
+/// Safe to call from the main thread itself.
+pub(super) fn on_main<R: Send + 'static>(
+    app: &AppHandle,
+    f: impl FnOnce(MainThreadMarker) -> R + Send + 'static,
+) -> Result<R, String> {
     if let Some(mtm) = MainThreadMarker::new() {
-        return set_on_main(mtm, path, fit);
+        return Ok(f(mtm));
     }
-    let path: PathBuf = path.to_path_buf();
     let (tx, rx) = mpsc::channel();
     app.run_on_main_thread(move || {
         let mtm = MainThreadMarker::new().expect("run_on_main_thread runs on the main thread");
-        let _ = tx.send(set_on_main(mtm, &path, fit));
+        let _ = tx.send(f(mtm));
     })
     .map_err(|e| e.to_string())?;
-    rx.recv().map_err(|e| e.to_string())?
+    rx.recv().map_err(|e| e.to_string())
+}
+
+pub fn set_wallpaper(app: &AppHandle, path: &Path, fit: FitMode) -> Result<(), String> {
+    let path: PathBuf = path.to_path_buf();
+    on_main(app, move |mtm| set_on_main(mtm, &path, fit))?
 }
 
 fn set_on_main(mtm: MainThreadMarker, path: &Path, fit: FitMode) -> Result<(), String> {

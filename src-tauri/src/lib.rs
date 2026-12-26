@@ -1,6 +1,9 @@
 mod commands;
 mod config;
 mod library;
+mod live;
+mod mp4;
+mod pause;
 mod platform;
 mod power;
 mod scheduler;
@@ -49,6 +52,7 @@ pub fn run() {
                 if let Err(err) = commands::rescan_library(&handle).await {
                     eprintln!("[wall-x] library scan failed: {err}");
                 }
+                commands::restore_live(&handle).await;
                 scheduler::run(handle).await;
             });
 
@@ -66,6 +70,7 @@ pub fn run() {
             commands::next_wallpaper,
             commands::update_settings,
             commands::get_thumbnail,
+            commands::set_paused,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Wall-X")

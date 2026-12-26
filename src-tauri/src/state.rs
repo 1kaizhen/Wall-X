@@ -1,13 +1,14 @@
 use crate::config::Config;
-use crate::library::ImageInfo;
+use crate::library::MediaInfo;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::Mutex;
 use tokio::sync::{Notify, Semaphore};
 
 pub struct Inner {
     pub config: Config,
-    pub images: Vec<ImageInfo>,
-    /// Shuffle bag: every image is shown once before any repeats.
+    pub items: Vec<MediaInfo>,
+    /// Shuffle bag: every wallpaper is shown once before any repeats.
     pub bag: Vec<String>,
 }
 
@@ -19,6 +20,12 @@ pub struct AppState {
     pub thumb_permits: Semaphore,
     pub config_path: PathBuf,
     pub thumb_dir: PathBuf,
+    /// Bumped whenever the live wallpaper starts or stops; ends old watchdogs.
+    pub live_gen: AtomicU64,
+    /// User pressed Pause: the video freezes and the timer stops.
+    pub paused: AtomicBool,
+    /// Tells the watchdog its idea of the play/pause state is out of date.
+    pub pause_dirty: AtomicBool,
 }
 
 impl AppState {
@@ -26,13 +33,16 @@ impl AppState {
         Self {
             inner: Mutex::new(Inner {
                 config,
-                images: Vec::new(),
+                items: Vec::new(),
                 bag: Vec::new(),
             }),
             reschedule: Notify::new(),
             thumb_permits: Semaphore::new(2),
             config_path,
             thumb_dir,
+            live_gen: AtomicU64::new(0),
+            paused: AtomicBool::new(false),
+            pause_dirty: AtomicBool::new(false),
         }
     }
 
@@ -42,9 +52,9 @@ impl AppState {
 }
 
 impl Inner {
-    /// Picks the next image: in name order, or from the shuffle bag.
+    /// Picks the next wallpaper: in name order, or from the shuffle bag.
     pub fn pick_next(&mut self) -> Option<String> {
-        if self.images.is_empty() {
+        if self.items.is_empty() {
             return None;
         }
         let current = self
@@ -55,18 +65,18 @@ impl Inner {
 
         if !self.config.settings.shuffle {
             let next = current
-                .and_then(|c| self.images.iter().position(|i| i.path == c))
-                .map(|idx| (idx + 1) % self.images.len())
+                .and_then(|c| self.items.iter().position(|i| i.path == c))
+                .map(|idx| (idx + 1) % self.items.len())
                 .unwrap_or(0);
-            return Some(self.images[next].path.clone());
+            return Some(self.items[next].path.clone());
         }
 
         if self.bag.is_empty() {
             self.bag = self
-                .images
+                .items
                 .iter()
                 .map(|i| i.path.clone())
-                .filter(|p| Some(p) != current.as_ref() || self.images.len() == 1)
+                .filter(|p| Some(p) != current.as_ref() || self.items.len() == 1)
                 .collect();
             fastrand::shuffle(&mut self.bag);
         }
@@ -83,12 +93,13 @@ mod tests {
         config.settings.shuffle = shuffle;
         Inner {
             config,
-            images: (0..n)
-                .map(|i| ImageInfo {
+            items: (0..n)
+                .map(|i| MediaInfo {
                     path: format!("/w/{i}.jpg"),
                     name: format!("{i}.jpg"),
                     width: 3840,
                     height: 2160,
+                    kind: crate::library::MediaKind::Image,
                 })
                 .collect(),
             bag: Vec::new(),

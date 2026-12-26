@@ -6,38 +6,64 @@ use std::hash::{Hash, Hasher};
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 
+use crate::library::{kind_of, MediaKind};
+use crate::platform;
+
 const THUMB_WIDTH: u32 = 480;
 const THUMB_HEIGHT: u32 = 300;
 
-/// Returns a small cached JPEG for `src`, creating it on first request.
-/// The UI only ever loads these, never the full 4K originals.
-pub fn thumbnail(cache_dir: &Path, src: &Path) -> Result<PathBuf, String> {
+/// Cache file name that changes whenever the source file changes.
+fn cache_path(cache_dir: &Path, src: &Path, prefix: &str) -> Result<PathBuf, String> {
     let meta = fs::metadata(src).map_err(|e| e.to_string())?;
     let mut hasher = DefaultHasher::new();
     src.hash(&mut hasher);
     meta.len().hash(&mut hasher);
     meta.modified().ok().hash(&mut hasher);
-    let out = cache_dir.join(format!("{:016x}.jpg", hasher.finish()));
-    if out.exists() {
-        return Ok(out);
-    }
+    Ok(cache_dir.join(format!("{prefix}{:016x}.jpg", hasher.finish())))
+}
 
-    let img = ImageReader::open(src)
-        .map_err(|e| e.to_string())?
-        .with_guessed_format()
-        .map_err(|e| e.to_string())?
-        .decode()
-        .map_err(|e| e.to_string())?;
-    let thumb = img.thumbnail(THUMB_WIDTH, THUMB_HEIGHT).to_rgb8();
-
+fn write_jpeg(img: &image::RgbImage, out: &Path, quality: u8) -> Result<(), String> {
     let tmp = out.with_extension("tmp");
     {
         let file = File::create(&tmp).map_err(|e| e.to_string())?;
-        JpegEncoder::new_with_quality(BufWriter::new(file), 80)
-            .encode_image(&thumb)
+        JpegEncoder::new_with_quality(BufWriter::new(file), quality)
+            .encode_image(img)
             .map_err(|e| e.to_string())?;
     }
-    fs::rename(&tmp, &out).map_err(|e| e.to_string())?;
+    fs::rename(&tmp, out).map_err(|e| e.to_string())
+}
+
+/// Returns a small cached JPEG for `src` (an image or a video), creating it
+/// on first request. The UI only ever loads these, never the 4K originals.
+pub fn thumbnail(cache_dir: &Path, src: &Path) -> Result<PathBuf, String> {
+    let out = cache_path(cache_dir, src, "")?;
+    if out.exists() {
+        return Ok(out);
+    }
+    let thumb = match kind_of(src) {
+        Some(MediaKind::Video) => platform::video_frame(src, THUMB_WIDTH, THUMB_HEIGHT)?,
+        _ => ImageReader::open(src)
+            .map_err(|e| e.to_string())?
+            .with_guessed_format()
+            .map_err(|e| e.to_string())?
+            .decode()
+            .map_err(|e| e.to_string())?
+            .thumbnail(THUMB_WIDTH, THUMB_HEIGHT)
+            .to_rgb8(),
+    };
+    write_jpeg(&thumb, &out, 80)?;
+    Ok(out)
+}
+
+/// A full-size still of a video, used as the regular desktop picture while
+/// the video plays, so Mission Control, Space switches and the login screen
+/// match the live wallpaper.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn video_poster(cache_dir: &Path, src: &Path) -> Result<PathBuf, String> {
+    let out = cache_path(cache_dir, src, "poster-")?;
+    if !out.exists() {
+        write_jpeg(&platform::video_frame(src, 7680, 4320)?, &out, 92)?;
+    }
     Ok(out)
 }
 
@@ -60,9 +86,9 @@ mod tests {
             .unwrap();
         fs::write(lib.join("notes.txt"), "not an image").unwrap();
 
-        let images = library::scan(&[lib.clone()]);
-        assert_eq!(images.len(), 1);
-        assert_eq!((images[0].width, images[0].height), (3840, 2160));
+        let items = library::scan(&[lib.clone()]);
+        assert_eq!(items.len(), 1);
+        assert_eq!((items[0].width, items[0].height), (3840, 2160));
 
         let thumb = thumbnail(&cache, &src).unwrap();
         let (w, h) = image::image_dimensions(&thumb).unwrap();

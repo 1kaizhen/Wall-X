@@ -30,8 +30,19 @@ starship-battery = "0.10"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", features = ["NSString", "NSURL", "NSDictionary", "NSValue", "NSError", "NSArray"] }
-objc2-app-kit = { version = "0.3", features = ["NSWorkspace", "NSScreen", "NSCell"] }
+objc2-foundation = { version = "0.3", features = ["NSString", "NSURL", "NSDictionary", "NSValue", "NSError", "NSArray", "NSData", "NSGeometry"] }
+objc2-app-kit = { version = "0.3", features = [
+  "NSWorkspace", "NSScreen", "NSCell", "NSWindow", "NSView", "NSResponder", "NSColor",
+  "NSGraphics", "NSImageRep", "NSBitmapImageRep", "objc2-quartz-core", "objc2-core-foundation",
+] }
+objc2-av-foundation = { version = "0.3", features = [
+  "AVPlayer", "AVPlayerLooper", "AVPlayerItem", "AVPlayerLayer", "AVAsset",
+  "AVAssetImageGenerator", "AVAnimation", "objc2-quartz-core", "objc2-core-media", "objc2-core-graphics",
+] }
+objc2-quartz-core = { version = "0.3", features = ["CALayer", "objc2-core-foundation"] }
+objc2-core-media = { version = "0.3", features = ["CMTime"] }
+objc2-core-graphics = { version = "0.3", features = ["CGWindowLevel", "CGImage"] }
+objc2-core-foundation = { version = "0.3", features = ["CFCGTypes"] }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [
@@ -39,6 +50,9 @@ windows = { version = "0.62", features = [
   "Win32_System_Com",
   "Win32_System_Registry",
   "Win32_UI_Shell",
+  "Win32_UI_Shell_Common",
+  "Win32_UI_WindowsAndMessaging",
+  "Win32_Graphics_Gdi",
 ] }
 
 [profile.release]
