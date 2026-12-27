@@ -136,6 +136,8 @@ unsafe fn open(
             | NSWindowCollectionBehavior::IgnoresCycle,
     );
     window.setIgnoresMouseEvents(true);
+    // "Hide Wall-X" hides its window, not the wallpaper.
+    window.setCanHide(false);
     window.setHasShadow(false);
     window.setBackgroundColor(Some(&NSColor::blackColor()));
 

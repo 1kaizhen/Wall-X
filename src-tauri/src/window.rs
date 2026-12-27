@@ -25,6 +25,20 @@ pub fn set_theme(app: &AppHandle, theme: Theme) {
     }
 }
 
+/// In the Dock, with its icon, while the window is open; only in the menu bar
+/// otherwise. Without this a minimised window sits in the Dock with no icon.
+#[cfg(target_os = "macos")]
+fn show_in_dock(app: &AppHandle, visible: bool) {
+    let policy = if visible {
+        tauri::ActivationPolicy::Regular
+    } else {
+        tauri::ActivationPolicy::Accessory
+    };
+    if let Err(err) = app.set_activation_policy(policy) {
+        eprintln!("[wall-x] could not change the Dock icon: {err}");
+    }
+}
+
 /// Shows the settings window, creating it if needed. Closing the window
 /// destroys it, so no webview sits in memory while Wall-X runs in the tray.
 pub fn show(app: &AppHandle) {
@@ -54,6 +68,16 @@ pub fn show(app: &AppHandle) {
     let builder = builder.title_bar_style(TitleBarStyle::Overlay).hidden_title(true);
     match builder.build() {
         Ok(window) => {
+            #[cfg(target_os = "macos")]
+            {
+                show_in_dock(app, true);
+                let app = app.clone();
+                window.on_window_event(move |event| {
+                    if matches!(event, tauri::WindowEvent::Destroyed) {
+                        show_in_dock(&app, false);
+                    }
+                });
+            }
             let _ = window.set_focus();
         }
         Err(err) => eprintln!("[wall-x] could not open window: {err}"),

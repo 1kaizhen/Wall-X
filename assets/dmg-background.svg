@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="660" height="400" viewBox="0 0 660 400">
+  <defs>
+    <linearGradient id="bg" x2="0" y2="1"><stop stop-color="#f3eaff"/><stop offset="1" stop-color="#dcc5ff"/></linearGradient>
+  </defs>
+  <rect width="660" height="400" fill="url(#bg)"/>
+  <text x="330" y="58" text-anchor="middle" font-family="-apple-system, 'SF Pro Display', Helvetica, sans-serif" font-size="21" font-weight="650" letter-spacing="-0.2" fill="#391458">Drag Wall-X into Applications</text>
+  <path d="M278 190Q330 160 380 184" fill="none" stroke="#391458" stroke-width="5" stroke-linecap="round"/>
+  <path d="M364 168L382 185L360 197" fill="none" stroke="#391458" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M330 126Q328.200 138.200 316 140Q328.200 141.800 330 154Q331.800 141.800 344 140Q331.800 138.200 330 126Z" fill="#a77ae6"/>
+</svg>

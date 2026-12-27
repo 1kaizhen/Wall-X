@@ -57,7 +57,7 @@ pub fn run() {
             Some(vec![HIDDEN_FLAG]),
         ))
         .setup(|app| {
-            // Menu-bar app: no Dock icon.
+            // Menu-bar app: in the Dock only while its window is open.
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
@@ -98,7 +98,14 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("error while building Wall-X")
-        .run(|_app, event| {
+        .run(|app, event| {
+            // A click on the Dock icon brings the window back.
+            #[cfg(target_os = "macos")]
+            if let RunEvent::Reopen { .. } = event {
+                return window::show(app);
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = app;
             // Keep running in the tray after the last window closes.
             // Quit from the tray menu passes an exit code and is not blocked.
             if let RunEvent::ExitRequested { api, code, .. } = event {

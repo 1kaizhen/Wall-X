@@ -14,6 +14,7 @@ A small wallpaper manager for **macOS** and **Windows**, built with [Tauri 2](ht
   Unplugged displays get theirs back when they return.
 - Opens at login by default (quietly, in the tray). Turn it off in Settings.
 - Lives in the menu bar / system tray, with **Next Wallpaper**, **Open** and **Quit**.
+  On macOS it is in the Dock only while its window is open.
 
 ## Why it uses little power
 
