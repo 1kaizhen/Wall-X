@@ -16,6 +16,22 @@ A small wallpaper manager for **macOS** and **Windows**, built with [Tauri 2](ht
 - Lives in the menu bar / system tray, with **Next Wallpaper**, **Open** and **Quit**.
   On macOS it is in the Dock only while its window is open.
 
+## Install
+
+| File | For |
+| --- | --- |
+| [`installers/dmg`](installers/dmg) | macOS (Apple silicon and Intel): open it and drag Wall-X to Applications |
+| [`installers/exe`](installers/exe) | Windows 10/11: the normal installer |
+| [`installers/msix`](installers/msix) | Windows: a package for testing and the Microsoft Store, see below |
+
+None of these are signed with a paid certificate yet, so macOS and Windows warn before the first launch.
+
+The MSIX is unsigned, so double-clicking it does not work. To try it on Windows 11, run PowerShell **as administrator**:
+
+```powershell
+Add-AppxPackage -Path .\Wall-X_0.1.0_x64.msix -AllowUnsigned
+```
+
 ## Why it uses little power
 
 | What | How |
@@ -55,6 +71,15 @@ npm run tauri build
 Output goes to `src-tauri/target/release/bundle/`: `.app` / `.dmg` on macOS, `.msi` / `.exe` (NSIS) on Windows.
 Build each platform's installer on that platform, or use CI (for example [tauri-action](https://github.com/tauri-apps/tauri-action)).
 
+The MSIX is packed from the built `wall-x.exe`, on any OS:
+
+```bash
+python3 packaging/msix/build.py path/to/wall-x.exe installers/msix/Wall-X_0.1.0_x64.msix
+```
+
+For the Microsoft Store, add `--name`, `--publisher` and `--publisher-name` from Partner Center's *Product identity* page.
+Microsoft signs the package when it is published.
+
 ## Tests
 
 ```bash
@@ -75,6 +100,7 @@ src/                     React UI (only runs while the window is open)
 src-tauri/
   src/lib.rs             app setup, plugins, keeps running in the tray
   src/commands.rs        commands the UI calls (add folder, set wallpaper, ...)
+  src/login.rs           "Open at login", including inside an MSIX package
   src/scheduler.rs       sleep-based rotation timer
   src/state.rs           shared state + next-image picking (order / shuffle bag)
   src/displays.rs        notices displays being plugged in or out
@@ -91,6 +117,8 @@ src-tauri/
 public/live.html, live.js  the page Windows uses to play live wallpapers
   src/tray.rs, window.rs tray menu, window that is created and destroyed on demand
   capabilities/          the permissions the UI has
+packaging/msix/          MSIX manifest and the script that packs it
+installers/              ready-made installers
 assets/app-icon.svg      icon source; the sizes made from it are in `src-tauri/icons`
                          (`menu-bar.png` is the one-colour macOS menu bar version)
 ```
@@ -104,6 +132,8 @@ Settings live in the OS app-config folder (`config.json`), thumbnails in the app
   cleanly onto the refresh rate, and 120 fps videos play at a full 120.
 - **Live wallpapers on Windows** use the same "behind the desktop icons" technique as other live-wallpaper apps.
   If Explorer restarts, choose the wallpaper again.
+- **MSIX:** Windows keeps the package's registry changes private, so the JPEG quality setting above has no effect there
+  and Windows may compress JPEG wallpapers slightly.
 - HEIC/TIFF files are listed on macOS (it can display them), but show no thumbnail in the grid.
 - Linux is not supported yet. `platform/mod.rs` is where a backend would go.
 

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
-import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { api, resolutionLabel, type FitMode, type Settings, type Snapshot, type Theme } from "./api";
 import { Icon } from "./Icon";
 import { Resizer, useSavedSize } from "./Resizer";
@@ -285,7 +284,7 @@ function SettingsPanel(props: {
 
   useEffect(() => {
     if (!open) return;
-    isEnabled().then(setAutostart).catch(() => {});
+    api.openAtLogin().then(setAutostart).catch(() => {});
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -298,10 +297,7 @@ function SettingsPanel(props: {
   };
 
   const toggleAutostart = (on: boolean) =>
-    run("autostart", async () => {
-      await (on ? enable() : disable());
-      setAutostart(await isEnabled());
-    });
+    run("autostart", async () => setAutostart(await api.setOpenAtLogin(on)));
 
   return (
     <aside

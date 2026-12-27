@@ -2,7 +2,7 @@ use crate::config::{Layout, Settings};
 use crate::library::{self, MediaInfo, MediaKind};
 use crate::platform::{Display, Target};
 use crate::state::{AppState, Inner};
-use crate::{displays, live, pause, platform, thumbs, window};
+use crate::{displays, live, login, pause, platform, thumbs, window};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
@@ -273,6 +273,21 @@ pub async fn update_settings(app: AppHandle, settings: Settings) -> Result<Snaps
 pub async fn set_paused(app: AppHandle, paused: bool) -> Result<Snapshot, String> {
     pause::set(&app, paused).await;
     Ok(snapshot(&app.state::<AppState>()))
+}
+
+#[tauri::command]
+pub async fn open_at_login(app: AppHandle) -> Result<bool, String> {
+    blocking(move || login::is_enabled(&app)).await?
+}
+
+/// Returns the setting as the system now has it.
+#[tauri::command]
+pub async fn set_open_at_login(app: AppHandle, on: bool) -> Result<bool, String> {
+    blocking(move || {
+        login::set_enabled(&app, on)?;
+        login::is_enabled(&app)
+    })
+    .await?
 }
 
 #[tauri::command]

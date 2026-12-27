@@ -49,6 +49,8 @@ export const api = {
   /** `display` is a display id, or null for every display. */
   setWallpaper: (path: string, display: string | null) => invoke<void>("set_wallpaper", { path, display }),
   setPaused: (paused: boolean) => invoke<Snapshot>("set_paused", { paused }),
+  openAtLogin: () => invoke<boolean>("open_at_login"),
+  setOpenAtLogin: (on: boolean) => invoke<boolean>("set_open_at_login", { on }),
   updateSettings: (settings: Settings) => invoke<Snapshot>("update_settings", { settings }),
 };
 
